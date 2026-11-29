@@ -15,7 +15,13 @@ import { getNavHint } from '@/lib/navHint';
 
 export default function AlbumPage() {
   const params = useParams();
-  const id = () => params.id ?? '';
+  const id = () => {
+    try {
+      return decodeURIComponent(params.id ?? '');
+    } catch {
+      return params.id ?? '';
+    }
+  };
 
   const query = useQuery(() => ({
     queryKey: ['album', id()],

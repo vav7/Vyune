@@ -876,3 +876,113 @@ export async function appleCuratedPlaylists() {
     return [];
   }
 }
+
+export async function appleChartSongs(limit = 20) {
+  const token = await appleCatalogToken();
+  if (!token) return [];
+  try {
+    const res = await appleCatalogGet(
+      `https://amp-api.music.apple.com/v1/catalog/${APPLE_STOREFRONT}/charts?types=songs&limit=${limit}`,
+      token
+    );
+    const rawList = res?.results?.songs?.[0]?.data || [];
+    return rawList
+      .map((s, idx) => {
+        const attr = s.attributes || {};
+        const art = attr.artwork?.url;
+        const thumb = art ? art.replace('{w}x{h}', '800x800') : null;
+        return {
+          id: `apple:${s.id || idx}`,
+          title: attr.name || '',
+          artists: attr.artistName ? [attr.artistName] : [],
+          album: attr.albumName || '',
+          duration: Math.round((attr.durationInMillis || 0) / 1000),
+          thumb,
+          explicit: attr.contentRating === 'explicit',
+          source: 'apple',
+        };
+      })
+      .filter((t) => t.title && t.thumb);
+  } catch (err) {
+    console.warn('[apple] failed to fetch chart songs:', err?.message || err);
+    return [];
+  }
+}
+
+export async function appleNewAlbums(limit = 16) {
+  const token = await appleCatalogToken();
+  if (!token) return [];
+  try {
+    const res = await appleCatalogGet(
+      `https://amp-api.music.apple.com/v1/catalog/${APPLE_STOREFRONT}/charts?types=albums&limit=${limit}`,
+      token
+    );
+    const rawList = res?.results?.albums?.[0]?.data || [];
+    return rawList
+      .map((a) => {
+        const attr = a.attributes || {};
+        const art = attr.artwork?.url;
+        const thumb = art ? art.replace('{w}x{h}', '600x600') : null;
+        return {
+          id: `apple_al:${a.id}`,
+          title: attr.name || '',
+          subtitle: attr.artistName || 'Album',
+          thumb,
+          source: 'apple',
+          kind: 'album',
+        };
+      })
+      .filter((a) => a.id && a.title && a.thumb);
+  } catch (err) {
+    console.warn('[apple] failed to fetch chart albums:', err?.message || err);
+    return [];
+  }
+}
+
+export async function appleAlbumPage(rawId) {
+  const id = String(rawId || '').replace(/^apple_al:/, '');
+  if (!id) return null;
+  const token = await appleCatalogToken();
+  if (!token) return null;
+  try {
+    const data = await appleCatalogGet(
+      `https://amp-api.music.apple.com/v1/catalog/${APPLE_STOREFRONT}/albums/${id}`,
+      token
+    );
+    const al = data?.data?.[0];
+    if (!al) return null;
+    const attr = al.attributes || {};
+    const art = attr.artwork?.url;
+    const thumb = art ? art.replace('{w}x{h}', '600x600') : null;
+    const rawTracks = al.relationships?.tracks?.data || [];
+    const tracks = rawTracks
+      .map((t, idx) => {
+        const ta = t.attributes || {};
+        const tart = ta.artwork?.url || art;
+        return {
+          id: `apple:${t.id || idx}`,
+          title: ta.name || '',
+          artists: ta.artistName ? [ta.artistName] : attr.artistName ? [attr.artistName] : [],
+          album: attr.name || '',
+          albumId: `apple_al:${id}`,
+          duration: Math.round((ta.durationInMillis || 0) / 1000),
+          thumb: tart ? tart.replace('{w}x{h}', '600x600') : thumb,
+          explicit: ta.contentRating === 'explicit',
+          source: 'apple',
+        };
+      })
+      .filter((t) => t.title);
+    return {
+      id: `apple_al:${id}`,
+      title: attr.name || 'Album',
+      subtitle: attr.recordLabel || 'Apple Music',
+      year: attr.releaseDate ? String(attr.releaseDate).slice(0, 4) : null,
+      thumb,
+      artists: attr.artistName ? [{ name: attr.artistName }] : [],
+      description: attr.editorialNotes?.short || attr.editorialNotes?.standard || null,
+      tracks,
+    };
+  } catch {
+    return null;
+  }
+}

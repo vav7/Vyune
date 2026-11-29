@@ -6,7 +6,7 @@ import { createMemo, onCleanup, onMount, Show } from 'solid-js';
 import { useQuery } from '@tanstack/solid-query';
 import { HomeHero } from '@/components/music/HomeHero';
 import { Shelves, TrackShelf } from '@/components/music/ShelfView';
-import { cardItem, trackItem } from '@/components/music/types';
+import { cardItem } from '@/components/music/types';
 import { api } from '@/lib/api';
 import { queryClient } from '@/lib/queryClient';
 import { setNavHint } from '@/lib/navHint';
@@ -65,6 +65,16 @@ export default function HomePage() {
           if (item.thumb) prewarmArtworkColor(item.thumb);
         }
       }
+      for (const item of (data as any).newReleases || []) {
+        if (item?.id && item?.title) {
+          setNavHint('album', item.id, {
+            title: item.title,
+            thumb: item.thumb,
+            subtitle: item.subtitle,
+          });
+          if (item.thumb) prewarmArtworkColor(item.thumb);
+        }
+      }
       return data;
     },
     staleTime: 10 * 60_000,
@@ -84,27 +94,12 @@ export default function HomePage() {
     })),
   );
 
-  // InnerTube sometimes repeats the same playlist with variant IDs/titles in
-  // adjacent chart shelves. Keep the first catalogue card for each release.
-  const chartPlaylists = createMemo(() => {
-    const playlistSeen = new Set<string>();
-    return (charts()?.items || []).filter((item) => {
-      const titleKey = item.title.toLocaleLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, '');
-      const key = item.id || titleKey;
-      const titleDuplicate = titleKey && playlistSeen.has(`title:${titleKey}`);
-      if (!key || playlistSeen.has(key) || titleDuplicate) return false;
-      playlistSeen.add(key);
-      if (titleKey) playlistSeen.add(`title:${titleKey}`);
-      return true;
-    });
-  });
-
   const applePlaylists = createMemo(() => {
     const raw = (home.data as any)?.apple?.playlists || [];
     if (!raw.length) return [];
     return [
       {
-        title: '✦ Apple Music Essentials',
+        title: 'Apple Music Essentials',
         detail: 'Official global playlists and charts curated by Apple Music',
         layout: 'square' as const,
         items: raw.map(cardItem),
@@ -112,32 +107,17 @@ export default function HomePage() {
     ];
   });
 
-  const chartShelves = createMemo(() =>
-    chartPlaylists().length
-      ? [
-          {
-            title: '🔥 Top Chart Playlists',
-            detail: 'Worldwide chart toppers & mainstream collections',
-            layout: 'square' as const,
-            seeAll: '/browse',
-            items: chartPlaylists().map(cardItem),
-          },
-        ]
-      : [],
-  );
-
-  // "New Releases" — the first 12 chart tracks presented as large album cards.
+  // Latest albums from Apple Music Charts & YouTube Music New Releases.
   const newReleaseShelves = createMemo(() => {
-    const tracks = charts()?.tracks || [];
-    if (tracks.length < 4) return [];
+    const albums = (home.data as any)?.newReleases || [];
+    if (!albums.length) return [];
     return [
       {
-        title: '💿 New Releases',
-        detail: 'Fresh drops and hot new albums',
+        title: 'New Releases',
+        detail: 'Latest albums from Apple Music & YouTube Music',
         layout: 'square' as const,
         className: 'new-releases-row',
-        items: tracks.slice(0, 12).map(trackItem),
-        tracks: tracks.slice(0, 12),
+        items: albums.map(cardItem),
       },
     ];
   });
@@ -158,17 +138,14 @@ export default function HomePage() {
       {/* Quick access: Recently played tracks */}
       <RecentlyPlayed />
 
-      {/* Global top songs — the main draw */}
-      {globalTracks().length > 0 && <TrackShelf title="🌍 Global Top 20" tracks={globalTracks()} />}
+      {/* Global top songs — live Apple Music & Global charts */}
+      {globalTracks().length > 0 && <TrackShelf title="Global Top 20" tracks={globalTracks()} />}
 
-      {/* New releases showcase */}
+      {/* Latest New Release Albums */}
       <Shelves shelves={newReleaseShelves()} />
 
-      {/* Apple curated */}
+      {/* Apple curated playlists */}
       <Shelves shelves={applePlaylists()} />
-
-      {/* Charts */}
-      <Shelves shelves={chartShelves()} />
 
       {/* Platform curated rows */}
       <Shelves shelves={curated()} />

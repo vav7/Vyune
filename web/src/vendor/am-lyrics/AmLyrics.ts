@@ -208,12 +208,12 @@ export class AmLyrics extends LitElement {
 
       display: block;
       font-family:
-        -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu,
-        Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
+        'MC SF Pro Display', 'SF Pro Rounded', 'SF Pro Display', -apple-system,
+        BlinkMacSystemFont, 'Inter Variable', 'Inter', system-ui, sans-serif;
       background: transparent;
       height: 100%;
       overflow: hidden;
-      font-weight: bold;
+      font-weight: 750;
       color: var(--lyplus-text-primary);
       container-type: inline-size;
       -webkit-font-smoothing: antialiased;

@@ -11,7 +11,7 @@ import type { Track } from './types';
 import { api } from './api';
 
 const MEM_CACHE = new Map<string, string>();
-const STORAGE_KEY = 'vyune_art_cache_v2';
+const STORAGE_KEY = 'vyune_art_cache_v3';
 const MAX_STORAGE_ENTRIES = 400;
 
 function cacheKey(t: Pick<Track, 'id' | 'title' | 'artists' | 'album'>): string {

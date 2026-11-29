@@ -9,13 +9,12 @@ import { cleanArtistDisplay } from '@/lib/artistCredits';
 import type { Track } from '@/lib/types';
 
 const SLIDES = 8;
-const SLIDE_MS = 9_000;
+const SLIDE_MS = 7_000;
 
 /**
  * Times-Square-grade hero: a cinematic rotating stage of the day's biggest songs.
  *
- * Large HD poster with motion artwork, vivid neon accent glow behind the poster,
- * frosted backdrop, and auto-advancing slides. Everything is click-to-play.
+ * Large HD poster with motion artwork, clean backdrop, and reliable auto-advancing slides.
  */
 export function HomeHero(props: { tracks: Track[] }) {
   const slides = createMemo(() => {
@@ -24,7 +23,6 @@ export function HomeHero(props: { tracks: Track[] }) {
   });
   const [index, setIndex] = createSignal(0);
   const [armed, setArmed] = createSignal(false);
-  const [hover, setHover] = createSignal(false);
   const current = () => slides()[Math.min(index(), Math.max(0, slides().length - 1))];
 
   onMount(() => {
@@ -36,6 +34,18 @@ export function HomeHero(props: { tracks: Track[] }) {
     onCleanup(() => (idle.cancelIdleCallback ? idle.cancelIdleCallback(id) : window.clearTimeout(id)));
   });
 
+  // Reliable timer-based auto-advance so slides never get stuck on hover or missing CSS keyframes.
+  createEffect(() => {
+    const total = slides().length;
+    const cur = index();
+    void cur;
+    if (total <= 1) return;
+    const timer = window.setTimeout(() => {
+      setIndex((i) => (i + 1) % total);
+    }, SLIDE_MS);
+    onCleanup(() => window.clearTimeout(timer));
+  });
+
   // The page behind the hero takes the slide's colours.
   createEffect(() => {
     const thumb = current()?.thumb;
@@ -44,7 +54,6 @@ export function HomeHero(props: { tracks: Track[] }) {
     onCleanup(() => pageArtStore.set({ url: null }));
   });
 
-  const next = () => setIndex((i) => (i + 1) % Math.max(1, slides().length));
   const artists = (t: Track) =>
     (t.artists || []).map(cleanArtistDisplay).filter(Boolean).join(', ') || cleanArtistDisplay(t.channel || '');
 
@@ -54,8 +63,6 @@ export function HomeHero(props: { tracks: Track[] }) {
         class="hero-stage relative isolate -mt-8 overflow-hidden max-sm:-mt-[var(--mobile-top-bar-height)]"
         aria-roledescription="carousel"
         aria-label="Featured today"
-        onPointerEnter={() => setHover(true)}
-        onPointerLeave={() => setHover(false)}
       >
         {/* Clean subtle top-to-bottom readability scrim — single AppBackground layer behind it, no double blur */}
         <div class="pointer-events-none absolute inset-0 -z-1 overflow-hidden">
@@ -159,8 +166,7 @@ export function HomeHero(props: { tracks: Track[] }) {
                   {(_run) => (
                     <span
                       class="hero-progress block h-full w-full origin-left bg-white"
-                      style={{ 'animation-duration': `${SLIDE_MS}ms`, 'animation-play-state': hover() ? 'paused' : 'running' }}
-                      onAnimationEnd={next}
+                      style={{ 'animation-duration': `${SLIDE_MS}ms` }}
                     />
                   )}
                 </Show>

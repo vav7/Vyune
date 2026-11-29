@@ -1112,6 +1112,14 @@ export async function chartsContent() {
   return { tracks, playlists };
 }
 
+export async function newReleasesAlbums(limit = 16) {
+  const resp = await rawBrowse('FEmusic_new_releases_albums');
+  if (!resp?.data) return [];
+  return mapTwoRowItems(resp.data)
+    .filter((item) => item.kind === 'album' && item.id && item.title && item.thumb)
+    .slice(0, limit);
+}
+
 /** Hand-mapped musicResponsiveListItemRenderer JSON → Track DTO. */
 function mapRawListItem(r) {
   try {
@@ -1982,7 +1990,7 @@ function detectPart(str) {
 
 // 1. Hard-rejected keywords (no live, TV/late-night shows, radio sessions, lyrics, fan-made/edits, audio-only, interviews)
 const BANNED_RE =
-  /\b(live|concert|unplugged|acoustic|session|performance|performs|tour|festival|jimmy\s*kimmel|jimmy\s*fallon|tonight\s*show|stephen\s*colbert|late\s*show|late\s*night|seth\s*meyers|james\s*corden|graham\s*norton|snl|saturday\s*night\s*live|tiny\s*desk|npr\s*music|colors\s*show|bbc\s*radio|live\s*lounge|iheartradio|siriusxm|vevo\s*lift|genius|open\s*mic|on\s*air|lyrical|lyric\s*video|lyrics|with\s*lyrics|audio|official\s*audio|full\s*audio|fan\s*made|fanmade|edit|status|whatsapp|shorts|#shorts|teaser|trailer|promo|making|bts|behind\s*the\s*scenes|reaction|cover|karaoke|instrumental|8d|slowed|reverb|sped\s*up|lofi|lo-fi|mashup|jukebox|remix|dj\s*mix|interview|talk\s*show|podcast|q&a|vlog|speech|documentary|review|tutorial|dance\s*practice|choreography|audition|in\s*room|singing|jamming|rehearsal|practice|casual|at\s*home|home\s*video|room\s*recording|homerecording|selfie)\b/i;
+  /\b(live|concert|unplugged|acoustic|session|performance|performs|tour|festival|jimmy\s*kimmel|jimmy\s*fallon|tonight\s*show|stephen\s*colbert|late\s*show|late\s*night|seth\s*meyers|james\s*corden|graham\s*norton|snl|saturday\s*night\s*live|tiny\s*desk|npr\s*music|colors\s*show|bbc\s*radio|live\s*lounge|iheartradio|siriusxm|vevo\s*lift|genius|open\s*mic|on\s*air|lyrical|lyric\s*video|lyrics|with\s*lyrics|audio|official\s*audio|full\s*audio|visualizer|visualiser|motion\s*poster|canvas|fan\s*made|fanmade|fan\s*club|officials|edit|status|whatsapp|shorts|#shorts|teaser|trailer|promo|making|making\s*of|bts|behind\s*the\s*scenes|reaction|cover|karaoke|instrumental|8d|slowed|reverb|sped\s*up|lofi|lo-fi|mashup|jukebox|remix|dj\s*mix|interview|talk\s*show|podcast|q&a|vlog|speech|documentary|review|tutorial|dance\s*practice|choreography|audition|in\s*room|singing|jamming|rehearsal|practice|casual|at\s*home|home\s*video|room\s*recording|homerecording|selfie|snippet|preview|tribute|7clouds|syrebralvibes|cloudkid|unique\s*vibes|shadow\s*music)\b/i;
 
 // 2. Trusted official Indian & global label channels (blocks fan-made re-uploads)
 const INDIAN_LABELS_RE =
@@ -2044,19 +2052,14 @@ function isOfficialChannel(channel, cleanArtist) {
       return 'vevo';
     }
 
-    // Direct channel match (for short artist names like "KK" or "U2", require EXACT match to prevent false positives)
-    if (artistAlpha.length <= 3) {
-      if (chAlpha === artistAlpha || chAlpha === `${artistAlpha}official` || chAlpha === `${artistAlpha}music`) {
-        return 'artist';
-      }
-    } else {
-      if (chAlpha === artistAlpha || chAlpha.includes(artistAlpha) || artistAlpha.includes(chAlpha)) {
-        return 'artist';
-      }
-      const words = tokens(artist).filter((w) => w.length > 1);
-      if (words.length > 0 && words.every((w) => ch.includes(w))) {
-        return 'artist';
-      }
+    // Direct channel match (exact or `<artist>official` / `official<artist>` / `<artist>music` — blocks fake `<artist>officials` or fan channels)
+    if (
+      chAlpha === artistAlpha ||
+      chAlpha === `${artistAlpha}official` ||
+      chAlpha === `official${artistAlpha}` ||
+      chAlpha === `${artistAlpha}music`
+    ) {
+      return 'artist';
     }
   }
 
@@ -2065,7 +2068,7 @@ function isOfficialChannel(channel, cleanArtist) {
 
 const ARTIST_STOPWORDS = new Set(['the', 'and', 'for', 'with', 'feat', 'ft', 'dj', 'mr', 'ms', 'mc', 'dr']);
 
-export function pickBestMusicVideo(candidates, { cleanTitle, cleanArtist, album = '', targetDuration = 0 }) {
+export function pickBestMusicVideo(candidates, { cleanTitle, cleanArtist, album = '', targetDuration = 0, returnAll = false }) {
   const titleWords = tokens(cleanTitle).filter((w) => w.length > 1);
   const artistWords = tokens(cleanArtist).filter((w) => w.length >= 3 && !ARTIST_STOPWORDS.has(w));
   const albumWords = tokens(album).filter((w) => w.length >= 3);
@@ -2125,6 +2128,10 @@ export function pickBestMusicVideo(candidates, { cleanTitle, cleanArtist, album 
     const authority = isOfficialChannel(channel, cleanArtist) || (isYtMusicOmv ? 'ytmusic_omv' : null) || (isVerifiedArtist ? 'verified' : null);
     if (!authority) continue;
 
+    // Require explicit Official MV signal unless it's directly from YouTube Music's OMV shelf or VEVO/artist channel.
+    const hasOfficialTag = /\bofficial\s*(music\s*)?video\b|\bofficial\s*mv\b/i.test(rawTitle);
+    if (!isYtMusicOmv && !hasOfficialTag && authority === 'verified') continue;
+
     // For label or generic verified channels, confirm full primary artist OR album appears in title/artists
     if (authority === 'indian_label' || authority === 'global_label' || authority === 'verified' || authority === 'ytmusic_omv') {
       const lower = `${rawTitle} ${(v?.artists || []).join(' ')} ${channel}`.toLowerCase();
@@ -2167,9 +2174,9 @@ export function pickBestMusicVideo(candidates, { cleanTitle, cleanArtist, album 
     valid.push({ video: v, rank });
   }
 
-  if (!valid.length) return null; // No official MV found -> stay as-is
+  if (!valid.length) return returnAll ? [] : null; // No official MV found -> stay as-is
   valid.sort((a, b) => b.rank - a.rank);
-  return valid[0].video;
+  return returnAll ? valid.map((v) => v.video) : valid[0].video;
 }
 
 export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
@@ -2200,12 +2207,13 @@ export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
     const yt = await getYT();
 
     // Tier 1: YouTube Music's own Video shelf (OMV) + Tier 2: Google-style YouTube official MV queries
-    const ytMusicPromise = searchVideos(`${cleanArtist} ${cleanTitle}`.trim(), 8).catch(() => []);
+    const primaryArtist = cleanArtist.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].trim() || cleanArtist;
+    const ytMusicPromise = searchVideos(`${primaryArtist} ${cleanTitle}`.trim(), 8).catch(() => []);
     const queries = [
-      `${cleanArtist} ${cleanTitle} official music video`.trim(),
+      `${primaryArtist} ${cleanTitle} official music video`.trim(),
       album && !cleanTitle.toLowerCase().includes(album.toLowerCase())
         ? `${cleanTitle} ${album} full video song`.trim()
-        : `${cleanArtist} ${cleanTitle} official video`.trim(),
+        : `${primaryArtist} ${cleanTitle} official video`.trim(),
     ];
 
     const [ytmVideos, ...settled] = await Promise.all([
@@ -2233,18 +2241,33 @@ export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
       }
     }
 
-    const best = pickBestMusicVideo([...deduped.values()], {
+    const ranked = pickBestMusicVideo([...deduped.values()], {
       cleanTitle,
       cleanArtist,
       album,
       targetDuration,
+      returnAll: true,
     });
 
-    if (best && best.id) {
+    // Double-check the real YouTube video title & channel via getBasicInfo so hidden
+    // lyrics channels (like "7clouds Hindi") or fake fan channels never sneak through YTM's OMV shelf.
+    const srcText = `${cleanTitle} ${album}`;
+    for (const cand of ranked || []) {
+      if (!cand?.id) continue;
+      const info = await yt.getBasicInfo(cand.id).catch(() => null);
+      const realTitle = info?.basic_info?.title || cand.title?.text || cand.title || '';
+      const realChannel = info?.basic_info?.author || info?.basic_info?.channel?.name || cand.channel || '';
+      if (!realTitle || !realChannel) continue;
+
+      const bannedTitle = realTitle.match(BANNED_RE);
+      if (bannedTitle && !new RegExp(`\\b${bannedTitle[0]}\\b`, 'i').test(srcText)) continue;
+      if (BANNED_RE.test(realChannel)) continue;
+      if (!isOfficialChannel(realChannel, cleanArtist)) continue;
+
       const result = {
-        videoId: best.id,
-        title: best.title?.text || best.title || title,
-        thumbnail: `https://i.ytimg.com/vi/${best.id}/hqdefault.jpg`,
+        videoId: cand.id,
+        title: realTitle,
+        thumbnail: `https://i.ytimg.com/vi/${cand.id}/hqdefault.jpg`,
       };
       mvResolveCache.set(queryKey, result);
       return result;
@@ -2262,9 +2285,12 @@ export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
  * High-definition Video Stream Resolver (1080p/720p H.264 MP4)
  * Returns direct or deciphered Google Video stream metadata for hardware-accelerated playback.
  */
-export async function resolveVideoStream(videoId) {
+export async function resolveVideoStream(videoId, { refresh = false } = {}) {
   if (!videoId || !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return null;
   const now = Date.now();
+  if (refresh) {
+    videoMetaCache.delete(videoId);
+  }
   const cached = videoMetaCache.get(videoId);
   if (cached && now < cached.expiresAt) {
     return cached;
@@ -2273,38 +2299,40 @@ export async function resolveVideoStream(videoId) {
   const yt = await getYT();
 
   // 1. Instant Fast Path: Direct IOS /player call (Returns direct unencrypted 1080p/720p H.264 MP4 in ~300ms)
-  try {
-    const raw = await withTimeout(yt.actions.execute('/player', { videoId, client: 'IOS' }), 3500, null);
-    const adaptive = raw?.data?.streamingData?.adaptiveFormats || [];
-    const videos = adaptive.filter((f) => f.mimeType?.includes('video') && f.url);
-    if (videos.length) {
-      const chosen =
-        videos.find((f) => /^1080p/i.test(f.qualityLabel || '') && /avc1/i.test(f.mimeType || '')) ||
-        videos.find((f) => /^720p/i.test(f.qualityLabel || '') && /avc1/i.test(f.mimeType || '')) ||
-        videos.find((f) => /avc1/i.test(f.mimeType || '')) ||
-        videos.find((f) => /^1080p/i.test(f.qualityLabel || '') && /mp4/i.test(f.mimeType || '')) ||
-        videos.find((f) => /^720p/i.test(f.qualityLabel || '') && /mp4/i.test(f.mimeType || '')) ||
-        videos.find((f) => /mp4/i.test(f.mimeType || '')) ||
-        videos[0];
+  if (!refresh) {
+    try {
+      const raw = await withTimeout(yt.actions.execute('/player', { videoId, client: 'IOS' }), 3500, null);
+      const adaptive = raw?.data?.streamingData?.adaptiveFormats || [];
+      const videos = adaptive.filter((f) => f.mimeType?.includes('video') && f.url);
+      if (videos.length) {
+        const chosen =
+          videos.find((f) => /^1080p/i.test(f.qualityLabel || '') && /avc1/i.test(f.mimeType || '')) ||
+          videos.find((f) => /^720p/i.test(f.qualityLabel || '') && /avc1/i.test(f.mimeType || '')) ||
+          videos.find((f) => /avc1/i.test(f.mimeType || '')) ||
+          videos.find((f) => /^1080p/i.test(f.qualityLabel || '') && /mp4/i.test(f.mimeType || '')) ||
+          videos.find((f) => /^720p/i.test(f.qualityLabel || '') && /mp4/i.test(f.mimeType || '')) ||
+          videos.find((f) => /mp4/i.test(f.mimeType || '')) ||
+          videos[0];
 
-      if (chosen?.url) {
-        const meta = {
-          videoId,
-          url: chosen.url,
-          mime: chosen.mimeType?.split(';')[0] || 'video/mp4',
-          contentLength: Number(chosen.contentLength) || null,
-          width: chosen.width || 1280,
-          height: chosen.height || 720,
-          quality: chosen.qualityLabel || `${chosen.height}p`,
-          expiresAt: now + 3 * 3600_000,
-        };
-        videoMetaCache.set(videoId, meta);
-        return meta;
+        if (chosen?.url) {
+          const meta = {
+            videoId,
+            url: chosen.url,
+            mime: chosen.mimeType?.split(';')[0] || 'video/mp4',
+            contentLength: Number(chosen.contentLength) || null,
+            width: chosen.width || 1280,
+            height: chosen.height || 720,
+            quality: chosen.qualityLabel || `${chosen.height}p`,
+            expiresAt: now + 3 * 3600_000,
+          };
+          videoMetaCache.set(videoId, meta);
+          return meta;
+        }
       }
-    }
-  } catch {}
+    } catch {}
+  }
 
-  const clients = ['IOS', 'ANDROID', 'WEB'];
+  const clients = ['IOS', 'ANDROID_VR', 'ANDROID'];
 
   for (const client of clients) {
     try {

@@ -68,13 +68,13 @@ const CHROME = `
     font-synthesis: none !important;
   }
   .lyrics-line, .lyrics-syllable, .lyrics-word, span.char, span.word {
-    font-weight: 700 !important;
+    font-weight: 750 !important;
   }
   :host {
     --am-lyrics-highlight-color: #ffffff;
     --lyplus-text-primary: #ffffff;
-    /* The unsung words are pure translucent white: not muddy grey */
-    --lyplus-text-secondary: rgba(255, 255, 255, 0.42);
+    /* Crisp translucent white for all unsung/inactive lyrics across every provider */
+    --lyplus-text-secondary: rgba(255, 255, 255, 0.55);
     --am-lyrics-highlight-surface: transparent !important;
   }
   .lyrics-line.active,
@@ -163,7 +163,7 @@ const CHROME = `
     line-height: 1.24 !important;
     margin-block-end: 22px !important;
     --am-lyrics-highlight-radius: 20px;
-    will-change: transform, opacity;
+    will-change: translate, opacity;
     text-wrap: pretty !important;
     contain: none !important;
     overflow: visible !important;
@@ -190,12 +190,12 @@ const CHROME = `
   .lyrics-line.active .lyrics-syllable.line-synced {
     color: #ffffff !important;
     opacity: 1 !important;
-    transition: color 0.22s ease-out, opacity 0.22s ease-out !important;
+    transition: color 0.22s ease-out !important;
   }
   .lyrics-line:not(.active) .lyrics-syllable.line-synced {
-    color: rgba(255, 255, 255, 0.42) !important;
-    opacity: 0.42 !important;
-    transition: color 0.35s ease-out, opacity 0.35s ease-out !important;
+    color: rgba(255, 255, 255, 0.55) !important;
+    opacity: 1 !important;
+    transition: color 0.35s ease-out !important;
   }
   /* Duet songs: align the other singer's voice clearly to the right side */
   .lyrics-line.singer-right,

@@ -5,7 +5,6 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  Command,
   Copy,
   ExternalLink,
   Key,
@@ -262,7 +261,7 @@ export function CommandPalette() {
         <div class="fixed inset-0 bg-black/55 backdrop-blur-[16px] animate-[fade-in_180ms_ease-out]" onClick={close} />
         <div class="relative w-full max-w-[580px] overflow-hidden rounded-[20px] bg-black/50 backdrop-blur-[32px] backdrop-saturate-[2] border border-white/18 shadow-[0_36px_90px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.55),inset_0_0_0_1px_rgba(255,255,255,0.1)] animate-[zoom_180ms_cubic-bezier(0.16,1,0.3,1)]">
           <div class="flex items-center gap-3 px-4 py-3.5 border-b border-white/12 bg-white/[0.04]">
-            <Command size={18} class="text-white/70" />
+            <Search size={18} class="text-white/70" />
             <input
               class="w-full bg-transparent text-[15px] font-medium text-white placeholder-white/40 outline-none"
               placeholder="Type a command or jump to page…"
@@ -271,7 +270,6 @@ export function CommandPalette() {
               aria-label="Command palette"
               autofocus
             />
-            <kbd class="rounded-[6px] border border-white/18 bg-white/12 px-2 py-0.5 text-[11px] font-semibold text-white/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]">⌘K</kbd>
           </div>
           <div class="max-h-[380px] overflow-y-auto p-2 [scrollbar-width:none]">
             <Show

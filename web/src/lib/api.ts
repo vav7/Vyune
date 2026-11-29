@@ -60,7 +60,7 @@ export const api = {
     if (supportsOpusMse()) p.set('codec', 'opus');
     // An upload or video-still track is not a guaranteed studio recording:
     // resolve its official studio song recording before streaming.
-    if (track.isUpload || isVideoThumbnail(track.thumb)) p.set('upload', '1');
+    if (track.isUpload || track.isVideo || isVideoThumbnail(track.thumb)) p.set('upload', '1');
     if (refresh) p.set('refresh', '1');
     if (wrapper !== 'auto') p.set('wrapper', wrapper);
     return getJSON<StreamResult>(`/api/stream?${p}`, signal);
@@ -142,7 +142,6 @@ export const api = {
     });
     return getJSON<AppleMotionArt>(`/api/apple-motion?${p}`, signal);
   },
-  /** Official YouTube Music Video resolver for the visualizer & full MV player */
   resolveMv: async (track: Track, signal?: AbortSignal) => {
     try {
       const p = new URLSearchParams({
@@ -157,15 +156,8 @@ export const api = {
       return { videoId: null, available: false };
     }
   },
-  /** Video stream metadata */
-  videoStream: (videoId: string, signal?: AbortSignal) =>
-    getJSON<{ videoId: string; url: string; proxy: string; mime: string; width: number; height: number; quality: string }>(
-      `/api/video/stream?id=${encodeURIComponent(videoId)}`,
-      signal
-    ),
 };
 
-/** High-definition native video stream URL for HTML5 <video> */
 export const videoStreamUrl = (videoId: string) => `/api/video/${encodeURIComponent(videoId)}`;
 
 /** Same-origin image proxy (CORS-proof thumbnails for canvas/strict contexts). */

@@ -77,7 +77,7 @@
     0 24px 60px rgba(0, 0, 0, 0.75),
     inset 0 1px 0 rgba(255, 255, 255, 0.10);
   border: 1px solid rgba(255, 255, 255, 0.08) !important;
-  border-radius: 14px !important;
+  border-radius: 6px !important;
   transition: border-color 0.25s ease, background-color 0.25s ease;
 }
 
@@ -96,8 +96,8 @@
 .sidebar-glass::before, .sidebar-glass::after,
 .search-glass::before, .search-glass::after { content: none; }
 
-.sidebar-glass { border-radius: 14px !important; }
-.search-glass  { border-radius: 14px !important; }
+.sidebar-glass { border-radius: 6px !important; }
+.search-glass  { border-radius: 6px !important; }
 .brand-glass   { border-radius: var(--r-md); }
 .glass-card    { border-radius: var(--r-md); transition: background-color 0.25s ease, scale 0.4s var(--spring-soft), border-color 0.25s ease; }
 @media (hover: hover) {
@@ -135,7 +135,7 @@ html[data-dock-hover='sidebar'] .sidebar-glass {
 /* The big pane on the right and the docked side panel. */
 @media (min-width: 768px) {
   .mc-col-page {
-    border-radius: 14px !important;
+    border-radius: 6px !important;
     background-clip: padding-box;
     background: rgba(10, 10, 12, 0.55);
     box-shadow:
@@ -145,7 +145,7 @@ html[data-dock-hover='sidebar'] .sidebar-glass {
   }
 }
 @media (min-width: 1180px) {
-  .mc-col-panel > aside:not([class*='fixed']) { border-radius: 14px !important; }
+  .mc-col-panel > aside:not([class*='fixed']) { border-radius: 6px !important; }
 }
 
 /* Artwork and cards keep crisp square corners with just a slight corner curve. */
@@ -386,4 +386,14 @@ html[data-dock-hover='sidebar'] .sidebar-glass {
 .toast-pill.show {
   opacity: 1;
   scale: 1;
+}
+
+@keyframes hero-progress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+.hero-progress {
+  animation-name: hero-progress;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
 }

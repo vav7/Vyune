@@ -502,7 +502,7 @@ function scheduleStreamRecovery(delay: number) {
 }
 
 function queuePrefetch(track: Track, priority = false) {
-  // Apple's motion clip and official MV metadata are pre-resolved ahead of time so switching tracks or modes is instant.
+  // Apple's motion clip metadata is pre-resolved ahead of time so switching tracks or modes is instant.
   if (track?.title && track.artists?.[0] && TIERS[currentTier()].motion) {
     void queryClient
       .prefetchQuery({
@@ -513,7 +513,7 @@ function queuePrefetch(track: Track, priority = false) {
       .catch(() => undefined);
     void queryClient
       .prefetchQuery({
-        queryKey: ['mv-resolve-v2', track.id, track.title, (track.artists || []).join('|')],
+        queryKey: ['mv-resolve-v3', track.id, track.title, (track.artists || []).join('|')],
         queryFn: ({ signal }) => apiClient.resolveMv(track, signal),
         staleTime: 24 * 60 * 60_000,
       })
@@ -577,7 +577,6 @@ async function loadTrack(index: number, autoplay = true) {
   setPlayerStore({ index, current: track, loading: true, playing: autoplay });
   prewarmArtworkColor(track.thumb);
   updateNowPlaying(track);
-  schedulePrefetch();
 
   // If the track came from search/top-songs without an albumId, resolve it in the background
   if (!track.albumId && track.source === 'yt') {
@@ -787,6 +786,7 @@ audio.addEventListener('playing', () => {
   pendingAutoplay = false;
   clearStallTimer();
   setPlayerStore({ playing: true, loading: false });
+  schedulePrefetch();
 });
 audio.addEventListener('pause', () => {
   if (!pendingAutoplay && !snap().loading) setPlayerStore({ playing: false });

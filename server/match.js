@@ -680,7 +680,7 @@ export function score(candidate, target) {
   const isTitleMatch =
     wanted.core === got.core ||
     romajiOf(wanted.core) === romajiOf(got.core) ||
-    (wanted.core.length > 3 && got.core.length > 3 && diffLen <= 3 &&
+    (wanted.core.length >= 6 && got.core.length >= 6 && diffLen <= 3 &&
       (wanted.core.includes(got.core) || got.core.includes(wanted.core))) ||
     // the same words in Devanagari and Latin (see the bridge above)
     indicBridge(wanted.core, got.core);
@@ -690,7 +690,7 @@ export function score(candidate, target) {
     !isTitleMatch &&
     wanted.core.length >= 5 &&
     got.core.length >= 5 &&
-    proximity(wanted.core, got.core) >= 0.88;
+    proximity(wanted.core, got.core) >= 0.91;
   if (!isTitleMatch && !nearCore) return null;
 
   // Version markers must agree in both directions. Markers living on the

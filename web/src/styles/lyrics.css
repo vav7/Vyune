@@ -206,7 +206,7 @@
 /* ------------------------------------------------------------------ */
 .fs-oneline {
   --word-sung: #fff;
-  --word-ahead: rgb(255 255 255 / 0.38);
+  --word-ahead: rgb(255 255 255 / 0.55);
   position: relative;
   display: flex;
   align-items: flex-end;
@@ -225,7 +225,7 @@
 .fs-oneline-line {
   display: inline-block;
   font-size: 15px;
-  font-weight: 700;
+  font-weight: 750;
   line-height: 1.5;
   letter-spacing: -0.022em;
   font-family: 'MC SF Pro Display', 'SF Pro Rounded', 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Inter Variable', 'Inter', system-ui, sans-serif !important;
@@ -235,12 +235,12 @@
 .fs-oneline-words {
   margin: 0;
   white-space: nowrap;
-  font-weight: 700;
+  font-weight: 750;
   font-family: 'MC SF Pro Display', 'SF Pro Rounded', 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Inter Variable', 'Inter', system-ui, sans-serif !important;
 }
 .fs-oneline-words--solid {
-  color: rgb(255 255 255 / 0.95);
-  font-weight: 700;
+  color: #ffffff;
+  font-weight: 750;
 }
 /* Inside the one line the painted word does not need room above it, and stays stationary (no bounce). */
 .fs-oneline .lyric-word { white-space: pre; padding-block: 0.1em 0.14em; margin-block: -0.1em -0.14em; }

@@ -46,7 +46,7 @@ export function cardKind(card: Card): ItemKind {
   if (card.kind) return card.kind as ItemKind;
   const id = String(card.id || '');
   if (id.startsWith('UC')) return 'artist';
-  if (id.startsWith('MPRE')) return 'album';
+  if (id.startsWith('MPRE') || id.startsWith('apple_al:')) return 'album';
   if (id.startsWith('VLRD') || id.startsWith('RD')) return 'radio';
   return 'playlist';
 }

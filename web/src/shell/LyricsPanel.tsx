@@ -183,86 +183,87 @@ function ProviderPicker(props: {
             </MenuItem>
           ))}
           <MenuSeparator />
-          <MenuHeader>Timing offset seek bar</MenuHeader>
-          <div class="flex flex-col gap-3 px-3 py-2.5 text-xs text-secondary min-w-[260px]">
-            <div class="flex items-center justify-between">
-              <span class="font-mono text-primary font-bold tracking-tight text-[13px]">
-                {lyricsStore.syncOffsetMs > 0 ? `+${lyricsStore.syncOffsetMs}ms` : `${lyricsStore.syncOffsetMs}ms`}
-                {lyricsStore.syncOffsetMs !== 0 && (
-                  <span class="text-white/50 text-[11px] font-normal ml-1.5">
-                    ({lyricsStore.syncOffsetMs > 0 ? `+` : ''}{(lyricsStore.syncOffsetMs / 1000).toFixed(2)}s)
-                  </span>
-                )}
-              </span>
+          <MenuHeader>Lyrics Timing Offset</MenuHeader>
+          <div class="flex flex-col gap-3 px-3 py-2.5 min-w-[276px] [font-family:var(--font-display)]">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-baseline gap-1.5">
+                <span class="text-[14px] font-semibold tracking-tight tabular-nums text-white">
+                  {lyricsStore.syncOffsetMs > 0 ? `+${(lyricsStore.syncOffsetMs / 1000).toFixed(2)}s` : `${(lyricsStore.syncOffsetMs / 1000).toFixed(2)}s`}
+                </span>
+                <span class="text-[11px] font-medium tabular-nums text-white/45">
+                  {lyricsStore.syncOffsetMs > 0 ? `+${lyricsStore.syncOffsetMs}ms` : `${lyricsStore.syncOffsetMs}ms`}
+                </span>
+              </div>
               <button
                 type="button"
-                class="rounded-full bg-white/10 hover:bg-white/20 px-2.5 py-0.5 text-[11px] font-medium text-primary hover:text-white transition active:scale-95 cursor-pointer border border-white/10"
+                class="rounded-full bg-white/[0.08] hover:bg-white/[0.16] px-2.5 py-0.5 text-[11px] font-semibold text-white/80 hover:text-white transition-colors active:scale-95 cursor-pointer border border-white/10"
                 onClick={() => lyricsStore.setSyncOffset(0)}
               >
                 Reset
               </button>
             </div>
-            <div class="flex items-center gap-2.5">
-              <span class="font-mono text-[10px] text-white/40">-5s</span>
+            <div class="flex items-center gap-2">
+              <span class="text-[10px] font-medium tabular-nums text-white/45 w-6">-10s</span>
               <input
                 type="range"
-                min="-5000"
-                max="5000"
+                min="-10000"
+                max="10000"
                 step="25"
                 value={lyricsStore.syncOffsetMs}
                 onInput={(e) => lyricsStore.setSyncOffset(parseInt(e.currentTarget.value, 10))}
-                class="w-full h-2 bg-white/15 rounded-full appearance-none cursor-pointer accent-white hover:accent-amber-300 focus:outline-none transition-all shadow-inner"
+                aria-label="Lyrics timing offset"
+                class="h-1 w-full cursor-pointer appearance-none rounded-full bg-white/15 outline-none [&::-webkit-slider-thumb]:size-2.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow-[0_1px_4px_rgba(0,0,0,0.6)] [&::-webkit-slider-thumb]:transition-transform hover:[&::-webkit-slider-thumb]:scale-125 [&::-moz-range-thumb]:size-2.5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-white"
               />
-              <span class="font-mono text-[10px] text-white/40">+5s</span>
+              <span class="text-[10px] font-medium tabular-nums text-white/45 w-6 text-right">+10s</span>
             </div>
-            <div class="grid grid-cols-6 gap-1 pt-1 text-[10px] font-mono">
+            <div class="grid grid-cols-6 gap-1 pt-0.5 text-[11px] font-medium tabular-nums">
               <button
                 type="button"
-                class="rounded-md bg-white/8 hover:bg-white/16 active:bg-white/25 py-1 text-center text-primary border border-white/10 hover:border-white/20 transition active:scale-95"
-                onClick={() => lyricsStore.setSyncOffset((lyricsStore.syncOffsetMs || 0) - 500)}
+                class="rounded-[6px] bg-white/[0.06] hover:bg-white/[0.14] py-1 text-center text-white/85 hover:text-white border border-white/[0.08] transition-colors active:scale-95"
+                onClick={() => lyricsStore.setSyncOffset(Math.max(-10000, (lyricsStore.syncOffsetMs || 0) - 1000))}
+                title="Shift lyrics earlier by 1s"
+              >
+                -1s
+              </button>
+              <button
+                type="button"
+                class="rounded-[6px] bg-white/[0.06] hover:bg-white/[0.14] py-1 text-center text-white/85 hover:text-white border border-white/[0.08] transition-colors active:scale-95"
+                onClick={() => lyricsStore.setSyncOffset(Math.max(-10000, (lyricsStore.syncOffsetMs || 0) - 500))}
                 title="Shift lyrics earlier by 500ms"
               >
                 -0.5s
               </button>
               <button
                 type="button"
-                class="rounded-md bg-white/8 hover:bg-white/16 active:bg-white/25 py-1 text-center text-primary border border-white/10 hover:border-white/20 transition active:scale-95"
-                onClick={() => lyricsStore.setSyncOffset((lyricsStore.syncOffsetMs || 0) - 100)}
+                class="rounded-[6px] bg-white/[0.06] hover:bg-white/[0.14] py-1 text-center text-white/85 hover:text-white border border-white/[0.08] transition-colors active:scale-95"
+                onClick={() => lyricsStore.setSyncOffset(Math.max(-10000, (lyricsStore.syncOffsetMs || 0) - 100))}
                 title="Shift lyrics earlier by 100ms"
               >
                 -100
               </button>
               <button
                 type="button"
-                class="rounded-md bg-white/8 hover:bg-white/16 active:bg-white/25 py-1 text-center text-primary border border-white/10 hover:border-white/20 transition active:scale-95"
-                onClick={() => lyricsStore.setSyncOffset((lyricsStore.syncOffsetMs || 0) - 25)}
-                title="Fine-tune earlier by 25ms"
-              >
-                -25
-              </button>
-              <button
-                type="button"
-                class="rounded-md bg-white/8 hover:bg-white/16 active:bg-white/25 py-1 text-center text-primary border border-white/10 hover:border-white/20 transition active:scale-95"
-                onClick={() => lyricsStore.setSyncOffset((lyricsStore.syncOffsetMs || 0) + 25)}
-                title="Fine-tune later by 25ms"
-              >
-                +25
-              </button>
-              <button
-                type="button"
-                class="rounded-md bg-white/8 hover:bg-white/16 active:bg-white/25 py-1 text-center text-primary border border-white/10 hover:border-white/20 transition active:scale-95"
-                onClick={() => lyricsStore.setSyncOffset((lyricsStore.syncOffsetMs || 0) + 100)}
+                class="rounded-[6px] bg-white/[0.06] hover:bg-white/[0.14] py-1 text-center text-white/85 hover:text-white border border-white/[0.08] transition-colors active:scale-95"
+                onClick={() => lyricsStore.setSyncOffset(Math.min(10000, (lyricsStore.syncOffsetMs || 0) + 100))}
                 title="Shift lyrics later by 100ms"
               >
                 +100
               </button>
               <button
                 type="button"
-                class="rounded-md bg-white/8 hover:bg-white/16 active:bg-white/25 py-1 text-center text-primary border border-white/10 hover:border-white/20 transition active:scale-95"
-                onClick={() => lyricsStore.setSyncOffset((lyricsStore.syncOffsetMs || 0) + 500)}
+                class="rounded-[6px] bg-white/[0.06] hover:bg-white/[0.14] py-1 text-center text-white/85 hover:text-white border border-white/[0.08] transition-colors active:scale-95"
+                onClick={() => lyricsStore.setSyncOffset(Math.min(10000, (lyricsStore.syncOffsetMs || 0) + 500))}
                 title="Shift lyrics later by 500ms"
               >
                 +0.5s
+              </button>
+              <button
+                type="button"
+                class="rounded-[6px] bg-white/[0.06] hover:bg-white/[0.14] py-1 text-center text-white/85 hover:text-white border border-white/[0.08] transition-colors active:scale-95"
+                onClick={() => lyricsStore.setSyncOffset(Math.min(10000, (lyricsStore.syncOffsetMs || 0) + 1000))}
+                title="Shift lyrics later by 1s"
+              >
+                +1s
               </button>
             </div>
           </div>
@@ -636,7 +637,7 @@ export function LyricPreview() {
         class="fs-oneline-line"
         style={{
           'font-family': LYRIC_FONT,
-          'font-weight': '700',
+          'font-weight': '750',
           'letter-spacing': '-0.022em',
         }}
       >
@@ -793,8 +794,8 @@ function PlainLyrics(props: { lines: LyricsLine[]; source: string; full: boolean
 
   const size = () =>
     props.full
-      ? 'text-[clamp(30px,3.6vw,54px)] leading-[1.12] font-bold tracking-[-0.036em]'
-      : 'text-[27px] leading-[1.18] font-bold tracking-[-0.03em]';
+      ? 'text-[clamp(30px,3.6vw,54px)] leading-[1.12] font-[750] tracking-[-0.036em]'
+      : 'text-[27px] leading-[1.18] font-[750] tracking-[-0.03em]';
 
   return (
     <div class="relative flex min-h-0 flex-1 flex-col">
@@ -829,7 +830,7 @@ function PlainLyrics(props: { lines: LyricsLine[]; source: string; full: boolean
                   rows[index] = node;
                 }}
                 class={`animate-lyric-rise mb-[0.42em] cursor-default transition-[color,text-shadow] duration-500 ease-out motion-reduce:animate-none ${size()} ${
-                  isActive() ? 'text-white' : 'text-white/36 hover:text-white/70'
+                  isActive() ? 'text-white' : 'text-white/55 hover:text-white/85'
                 }`}
                 style={{ 'animation-delay': `${Math.min(index, 16) * 34}ms` }}
               >

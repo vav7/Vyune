@@ -63,27 +63,6 @@ export function PlayerMenu(props: {
               </button>
             )}
           </For>
-          <Show when={artModeStore.mode === 'mv' && artModeStore.versions.length > 1}>
-            <>
-              <div class="my-1.5 h-px bg-white/10" />
-              <p class="px-3 pt-1.5 pb-1 type-[700_10px/14px] tracking-[0.16em] text-tertiary uppercase">Video version</p>
-              <For each={artModeStore.versions}>
-                {(label, index) => (
-                  <button
-                    role="menuitemradio"
-                    aria-checked={artModeStore.versionIndex === index()}
-                    class="flex h-9 w-full items-center justify-between rounded-[9px] px-3 text-left type-[500_13px/18px] text-white hover:bg-white/10"
-                    onClick={() => artModeStore.setVersionIndex(index())}
-                  >
-                    {label}
-                    <Show when={artModeStore.versionIndex === index()}>
-                      <Check size={15} aria-hidden="true" />
-                    </Show>
-                  </button>
-                )}
-              </For>
-            </>
-          </Show>
           <div class="my-1.5 h-px bg-white/10" />
           <button
             role="menuitemcheckbox"

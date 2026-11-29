@@ -553,7 +553,7 @@ export default function SearchPage() {
     <Portal>
       <Show when={!playerStore.fullscreen}>
         <div
-          class="search-sheet fixed top-[3px] right-[3px] bottom-[3px] left-[max(3px,var(--web-navigation-width))] z-[calc(var(--z-web-chrome)-2)] flex flex-col overflow-hidden rounded-[14px] border border-white/[0.08] bg-[#0b0b0d]/95 text-primary shadow-[0_24px_60px_rgba(0,0,0,0.8)] max-md:inset-0 max-md:rounded-none"
+          class="search-sheet fixed top-[2px] right-[2px] bottom-[2px] left-[max(2px,var(--web-navigation-width))] z-[calc(var(--z-web-chrome)-2)] flex flex-col overflow-hidden rounded-[6px] border border-white/[0.08] bg-[#0b0b0d]/95 text-primary shadow-[0_24px_60px_rgba(0,0,0,0.8)] max-md:inset-0 max-md:rounded-none"
           role="dialog"
           aria-label="Search"
           data-search-sheet
@@ -569,14 +569,6 @@ export default function SearchPage() {
                 setParams({ q: undefined, filter: undefined }, { replace: true });
               }}
             />
-            <button
-              type="button"
-              class="absolute right-(--body-gutter) grid h-10 place-items-center rounded-full bg-white/[0.08] hover:bg-white/[0.14] border border-white/12 px-4 type-callout-emphasized text-white/90 hover:text-white transition-all hover:scale-[1.03] active:scale-[0.96] shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] max-sm:px-3"
-              aria-label="Close search"
-              onClick={leave}
-            >
-              Close
-            </button>
           </div>
           <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-44 [-webkit-overflow-scrolling:touch] will-change-[scroll-position] transform-gpu" data-search-scroll>
             <div class="mx-auto w-full max-w-[760px] px-(--body-gutter)">

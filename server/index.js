@@ -29,8 +29,8 @@ import { identify } from './identify.js';
 import { registerProxies, streamMedia } from './proxy.js';
 import { globalTopTracks, globalChartPlaylists } from './globalcharts.js';
 import { spotifyTrack } from './spotify.js';
-import { artistArt, trackMotionArt, trackMusicVideos, warmAppleCatalog, appleCuratedPlaylists, appleCatalogToken, appleCatalogGet } from './appleart.js';
-import { ranked as rankRecordings } from './match.js';
+import { artistArt, trackMotionArt, warmAppleCatalog, appleCuratedPlaylists, appleChartSongs, appleNewAlbums, appleAlbumPage, appleCatalogToken, appleCatalogGet } from './appleart.js';
+import { ranked as rankRecordings, score as scoreRecording } from './match.js';
 import { saavnPlaylist } from './feeds.js';
 import { cleanTitle } from './lyrics/text.js';
 import { proxyVideoStream } from './videoStream.js';
@@ -299,7 +299,7 @@ app.get('/api/stream', async (c) => {
       const saavnPromise = (async () => {
         try {
           const match = await withTimeout(
-            saavn.findSaavnMatch(streamSearchTitle, artist, { album, duration }),
+            saavn.findSaavnMatch(streamSearchTitle, artist, { album, duration, featArtist }),
             2500,
             null
           ).catch(() => null);
@@ -346,17 +346,14 @@ app.get('/api/stream', async (c) => {
             : null;
         })();
 
-        const fastest = await Promise.race([
-          saavnPromise.then((res) => (res ? { from: 'saavn', res } : null)),
-          fastYtPromise.then((res) => (res ? { from: 'yt', res } : null)),
-        ]);
+        const raceWinner = await Promise.any([
+          saavnPromise.then((res) => (res ? res : Promise.reject(new Error('no_saavn')))),
+          fastYtPromise.then((res) => (res ? res : Promise.reject(new Error('no_yt')))),
+        ]).catch(() => null);
 
-        if (fastest?.res) {
-          return fastest.res;
+        if (raceWinner) {
+          return raceWinner;
         }
-
-        const saavnRes = await saavnPromise;
-        if (saavnRes) return saavnRes;
       } else {
         // Video / upload track: race JioSaavn against official YouTube Music studio search
         const studioYtPromise = (async () => {
@@ -366,8 +363,8 @@ app.get('/api/stream', async (c) => {
               !t.isUpload &&
               !/(?:live|concert|tour|stage|performance|rehearsal|skit|dialogue|scene|reaction|cover)/i.test(t.title || '')
           );
-          const ranked = rankRecordings(cleanCandidates, { title, artist, album, durationSec: duration });
-          const bestStudio = ranked[0]?.item || cleanCandidates[0];
+          const ranked = rankRecordings(cleanCandidates, { title, artist, album, durationSec: duration, isVideo: true });
+          const bestStudio = ranked[0] || null;
           if (!bestStudio?.id) return null;
           const fast = await yt.resolveFastAudio(bestStudio.id, preferOpus).catch(() => null);
           if (fast?.url) {
@@ -398,12 +395,14 @@ app.get('/api/stream', async (c) => {
     // If the track is missing on JioSaavn, or was a video/MV track from a playlist:
     // Prioritize clean official studio album recording over dialogue/skits/noise
     if (title) {
-      const studioTracks = await yt.searchSongs(`${title} ${artist}`.trim(), 4).catch(() => []);
-      const studioMatch = studioTracks.find(
+      const studioTracks = await yt.searchSongs(`${title} ${artist}`.trim(), 6).catch(() => []);
+      const clean = studioTracks.filter(
         (t) =>
           !t.isUpload &&
           !/(?:live|concert|tour|stage|performance|rehearsal|skit|dialogue|scene|reaction|cover)/i.test(t.title)
       );
+      const ranked = rankRecordings(clean, { title, artist, album, durationSec: duration || null, isVideo: isUpload });
+      const studioMatch = ranked[0] || null;
       if (studioMatch?.id) {
         const studioStream = await tryVideo(studioMatch.id);
         if (studioStream) return studioStream;
@@ -505,12 +504,8 @@ app.get('/api/saavn/stream', async (c) => {
   return c.json(out);
 });
 
-/* ---------------- music video & video streaming ---------------- */
+/* ---------------- official music video streaming ---------------- */
 
-/**
- * GET /api/mv/resolve?id=&title=&artist=&album=&duration=
- * Resolves the official HD music video on YouTube for the current song.
- */
 app.get('/api/mv/resolve', async (c) => {
   const id = String(c.req.query('id') || '').trim();
   const title = String(c.req.query('title') || '').trim();
@@ -520,26 +515,14 @@ app.get('/api/mv/resolve', async (c) => {
   if (!title && !id) return c.json({ error: 'title or id required' }, 400);
 
   const mv = await yt.resolveMusicVideo(title, artist, id, { album, duration });
-  if (mv?.videoId) return c.json(mv);
-  return c.json({
-    videoId: null,
-    available: false,
-    title: title || '',
-    thumbnail: '',
-  });
+  return c.json(mv?.videoId ? mv : { videoId: null, available: false, title, thumbnail: '' });
 });
 
-/**
- * GET /api/video/stream?id=<videoId>
- * High-definition (1080p/720p H.264 MP4) video stream metadata with direct Google Video and proxy URLs.
- */
 app.get('/api/video/stream', async (c) => {
   const id = String(c.req.query('id') || '').trim();
   if (!id) return c.json({ error: 'id required' }, 400);
   const meta = await yt.resolveVideoStream(id);
   if (!meta?.url) return c.json({ error: 'stream_unavailable' }, 404);
-  const params = new URLSearchParams({ url: meta.url });
-  if (meta.contentLength) params.set('size', String(meta.contentLength));
   return c.json({
     videoId: meta.videoId,
     url: meta.url,
@@ -551,16 +534,11 @@ app.get('/api/video/stream', async (c) => {
   });
 });
 
-/**
- * High-definition Video Stream Proxy (1080p/720p H.264 MP4)
- * Streams native hardware-accelerated video to HTML5 <video> with full RFC 7233 byte ranges (HTTP 206).
- * Powered by @distube/ytdl-core chunking with Content-Disposition: inline to eliminate YouTube's rate limits and bypass IDM.
- * GET/HEAD /api/video/:id
- */
 app.on(['GET', 'HEAD'], '/api/video/:id', async (c) => {
   const id = String(c.req.param('id') || '').trim();
   if (!id) return c.json({ error: 'id required' }, 400);
-  return await proxyVideoStream(id, c.req.header('range'), c.req.method, c.req.raw?.signal);
+  const refresh = c.req.query('refresh') === '1';
+  return await proxyVideoStream(id, c.req.header('range'), c.req.method, c.req.raw?.signal, refresh);
 });
 
 /* ---------------- browse: genres, charts, playlists, radio ---------------- */
@@ -600,27 +578,43 @@ const homeCache = new AsyncResolver(new TTLCache({ max: 4, ttl: 10 * 60_000 }), 
 const part = (promise, fallback, timeoutMs = 5_000) => withTimeout(Promise.resolve(promise).catch(() => fallback), timeoutMs, fallback);
 
 async function buildHome() {
-  const [global, genres, curated, charts, applePlaylists] = await Promise.all([
+  const [appleSongs, appleAlbums, ytAlbums, global, genres, curated, charts, applePlaylists] = await Promise.all([
+    part(appleChartSongs(20), [], 4_000),
+    part(appleNewAlbums(16), [], 4_000),
+    part(yt.newReleasesAlbums(16), [], 4_000),
     part(globalTopTracks(20), [], 4_000),
     part(genreCache.resolve('genres', () => yt.genreCategories()), null, 4_000),
     part(curatedHome(), null, 4_000),
     part(chartsCache.resolve('charts', () => yt.chartsContent()), null, 4_000),
     part(appleCuratedPlaylists(), [], 4_000),
   ]);
-  const chartTracks = (global && global.length > 0) ? global : (charts?.tracks || []);
+  const primaryTracks = (appleSongs && appleSongs.length > 0)
+    ? appleSongs
+    : (global && global.length > 0)
+      ? global
+      : (charts?.tracks || []);
   const chartItems = (charts?.playlists && charts.playlists.length > 0) ? charts.playlists : globalChartPlaylists();
+  const seenAlbums = new Set();
+  const newReleases = [...(appleAlbums || []), ...(ytAlbums || [])].filter((a) => {
+    const key = String(a?.title || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+    if (!key || seenAlbums.has(key)) return false;
+    seenAlbums.add(key);
+    return true;
+  }).slice(0, 20);
+
   const out = {
-    charts: { tracks: chartTracks, items: chartItems },
-    global: { tracks: global || [] },
+    charts: { tracks: primaryTracks, items: chartItems },
+    global: { tracks: primaryTracks },
+    newReleases,
     genres: { categories: genres || [] },
     curated: { rows: curated?.rows || [] },
     apple: { playlists: applePlaylists || [] },
   };
-  const empty = !out.charts.tracks.length && !out.global.tracks.length && !out.curated.rows.length && !out.apple.playlists.length;
+  const empty = !out.charts.tracks.length && !out.global.tracks.length && !out.newReleases.length && !out.curated.rows.length && !out.apple.playlists.length;
   return empty ? null : out; // nothing at all is a miss, not an answer to keep
 }
 
-app.get('/api/home', async (c) => c.json((await homeCache.resolve('home', buildHome)) || { charts: { tracks: [], items: [] }, global: { tracks: [] }, genres: { categories: [] }, curated: { rows: [] }, apple: { playlists: [] } }));
+app.get('/api/home', async (c) => c.json((await homeCache.resolve('home:v2', buildHome)) || { charts: { tracks: [], items: [] }, global: { tracks: [] }, newReleases: [], genres: { categories: [] }, curated: { rows: [] }, apple: { playlists: [] } }));
 
 app.get('/api/playlist', async (c) => {
   const id = String(c.req.query('id') || '');
@@ -737,8 +731,18 @@ app.get('/api/artist', async (c) => {
 });
 
 app.get('/api/album', async (c) => {
-  const id = String(c.req.query('id') || '');
+  const rawId = String(c.req.query('id') || '');
+  let id = rawId;
+  try {
+    if (rawId.includes('%')) id = decodeURIComponent(rawId);
+  } catch {}
   if (!id) return c.json({ error: 'id required' }, 400);
+  if (id.startsWith('apple_al:')) {
+    const key = `al:${id}`;
+    const page = await albumCache.resolve(key, () => appleAlbumPage(id));
+    if (!page) return c.json({ error: 'not_found' }, 404);
+    return c.json(page);
+  }
   const key = `al:${id}`;
   const page = await albumCache.resolve(key, () => yt.getAlbumPage(id));
   if (!page) return c.json({ error: 'not_found' }, 404);
@@ -805,7 +809,7 @@ app.get('/api/artwork', async (c) => {
           }));
         const ranked = rankRecordings(candidates, target);
         const best = ranked[0];
-        if (best && best.score >= 45) return best.item.thumb;
+        if (best && scoreRecording(best, target) >= 45) return best.thumb;
       } catch {}
       return null;
     })();
@@ -816,7 +820,7 @@ app.get('/api/artwork', async (c) => {
         const studioHits = yHits.filter((t) => !t.isUpload && t.thumb && !isYtStill(t.thumb));
         const ranked = rankRecordings(studioHits, target);
         const best = ranked[0];
-        if (best && best.score >= 45) return best.item.thumb;
+        if (best && scoreRecording(best, target) >= 45) return best.thumb;
       } catch {}
       return null;
     })();
@@ -884,18 +888,8 @@ app.get('/api/apple-motion', async (c) => {
     title = parts.slice(1).join(' - ').trim();
   }
   if (!title) return c.json({ error: 'title required' }, 400);
-  // Every credited artist ("a|b|c"), not just the first: a film song is filed under different names in different catalogues.
-  const artists = [
-    ...new Set(
-      [...String(c.req.query('artists') || '').split('|'), ...artist.split(/,|&/)].map((a) => a.trim()).filter(Boolean),
-    ),
-  ];
-  const [art, apple] = await Promise.all([
-    trackMotionArt({ title, artist, album }).catch(() => null),
-    trackMusicVideos({ title, artists, album, channel }).catch(() => null),
-  ]);
-  const mvs = (apple || []).map(({ url, aspect, title: name, label, provider }) => ({ url, aspect, title: name, label, provider }));
-  return c.json({ ...(art || { url: null, aspect: null }), mv: mvs[0] || null, mvs });
+  const art = await trackMotionArt({ title, artist, album }).catch(() => null);
+  return c.json({ ...(art || { url: null, aspect: null }), mv: null, mvs: [] });
 });
 
 

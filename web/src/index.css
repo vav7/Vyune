@@ -600,7 +600,7 @@
 .lyric-preview-lead,
 .lyric-preview-next,
 .lyric-preview-copy {
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Rounded", "SF Pro Display", "SF Pro Text", "SF Pro", "Helvetica Neue", system-ui, sans-serif !important;
+  font-family: 'MC SF Pro Display', 'SF Pro Rounded', 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Inter Variable', 'Inter', system-ui, sans-serif !important;
   font-kerning: normal;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -1103,19 +1103,19 @@
 /* ------------------------------------------------------------------ */
 @media (min-width: 768px) {
   .mc-col-page {
-    margin: 3px 3px 3px 0;
-    height: calc(100% - 6px);
-    border-radius: 14px;
+    margin: 2px 2px 2px 0;
+    height: calc(100% - 4px);
+    border-radius: 6px;
     overflow: hidden;
   }
-  html[data-sidebar='hidden'] .mc-col-page { margin-left: 3px; }
+  html[data-sidebar='hidden'] .mc-col-page { margin-left: 2px; }
   html[data-panel='open'] .mc-col-page { margin-right: 0px; }
   .mc-col-panel > aside:not([class*='fixed']) {
-    inset-block: 3px !important;
-    right: 3px !important;
+    inset-block: 2px !important;
+    right: 2px !important;
     height: auto;
-    width: calc(var(--side-panel-width) - 6px) !important;
-    border-radius: 14px !important;
+    width: calc(var(--side-panel-width) - 4px) !important;
+    border-radius: 6px !important;
   }
 }
 

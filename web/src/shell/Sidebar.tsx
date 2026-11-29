@@ -76,7 +76,7 @@ export function Sidebar() {
     <>
       {/* Below 484px the sidebar is a drawer opened from the top bar's menu button. */}
       <nav
-        class="sidebar-glass absolute top-[3px] bottom-[3px] left-[3px] z-(--z-web-chrome) flex w-[calc(var(--web-navigation-width)-6px)] flex-col overflow-hidden rounded-[14px] max-sm:inset-y-0 max-sm:left-0 max-sm:w-[min(300px,82vw)] max-sm:-translate-x-full max-sm:rounded-none max-sm:rounded-r-[14px] max-sm:transition-transform max-sm:duration-(--duration-panel) max-sm:ease-panel max-sm:data-[open=true]:translate-none"
+        class="sidebar-glass absolute top-[2px] bottom-[2px] left-[2px] z-(--z-web-chrome) flex w-[calc(var(--web-navigation-width)-4px)] flex-col overflow-hidden rounded-[6px] max-sm:inset-y-0 max-sm:left-0 max-sm:w-[min(300px,82vw)] max-sm:-translate-x-full max-sm:rounded-none max-sm:rounded-r-[6px] max-sm:transition-transform max-sm:duration-(--duration-panel) max-sm:ease-panel max-sm:data-[open=true]:translate-none"
         data-open={drawerOpen}
         aria-label="Main"
         data-sidebar
@@ -108,7 +108,6 @@ export function Sidebar() {
               <Settings size={18} strokeWidth={1.8} />
             </span>
             <span class={navLabel}>Quick Actions</span>
-            <span class="ml-auto rounded-[6px] bg-quinary px-1.5 py-0.5 type-caption-2 text-secondary">⌘K</span>
           </button>
         </div>
       </nav>

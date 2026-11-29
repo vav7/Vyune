@@ -14,9 +14,11 @@ import { safeFetch } from './cache.js';
 import { isNotArtist, parseDuration } from './yt.js';
 import {
   CREDIT_OVERRIDE_SEC,
+  artistNames,
   hasConflictingAlbums,
   queries as matchQueries,
   ranked,
+  searchableTitle,
   sharesArtist,
   uniquelyMostCreditedCloseMatch,
   withinSeconds,
@@ -325,11 +327,19 @@ export async function findSaavnMatch(title, artist, extra = {}) {
   const cleanA = String(artist || extra.canonArtist || '').trim();
   if (!cleanT) return null;
 
-  const matchKey = [cleanT, cleanA, extra.album || '', extra.duration ? Math.round(extra.duration) : ''].join('|').toLowerCase();
+  const matchKey = [cleanT, cleanA, extra.featArtist || '', extra.album || '', extra.duration ? Math.round(extra.duration) : ''].join('|').toLowerCase();
   const cached = matchCache.get(matchKey);
   if (cached && Date.now() - cached.ts < 3600_000) {
     return cached.data;
   }
+
+  // Featured artists named in the title (e.g. "(ft. JENNIE)") are mandatory:
+  // never substitute a solo version when the listener asked for the featured cut.
+  const featFromTitle = cleanT.match(/(?:[([ ]|\b)(?:feat|ft|featuring)\.?\s+([^)\]]+)/i)?.[1]?.trim() || '';
+  const featRaw = String(extra.featArtist || featFromTitle || '').trim();
+  const requiredArtists = featRaw
+    ? featRaw.split(/\s*(?:,|&|\band\b|\bx\b)\s*/i).map((s) => s.trim()).filter(Boolean)
+    : [];
 
   const target = {
     title: cleanT,
@@ -338,13 +348,20 @@ export async function findSaavnMatch(title, artist, extra = {}) {
     album: extra.album || null,
     isExplicit: null,
     isVideo: !!extra.isVideo,
+    requiredArtists,
   };
 
   const wanted = [target];
   if (extra.canonTitle && extra.canonTitle !== cleanT) {
     wanted.push({ ...target, title: extra.canonTitle, artist: cleanA });
   }
-  const ordered = [...new Set(wanted.flatMap((t) => matchQueries(t)))];
+  const baseQueries = wanted.flatMap((t) => matchQueries(t));
+  const allArtists = artistNames(cleanA).map((n) => n.join(' ')).filter(Boolean);
+  const fullCreditQuery =
+    allArtists.length > 1
+      ? `${searchableTitle(cleanT, cleanA)} ${allArtists.join(' ')}`.trim()
+      : null;
+  const ordered = [...new Set([...(fullCreditQuery ? [fullCreditQuery] : []), ...baseQueries])];
 
   // 1. Try primary query first (finishes in ~150ms)
   const primaryQuery = ordered[0];
@@ -375,21 +392,37 @@ export async function findSaavnMatch(title, artist, extra = {}) {
   return null;
 }
 
+function hasAllArtists(track, wantedArtists) {
+  if (!wantedArtists.length) return true;
+  const hay = `${(track.artists || []).join(', ')}, ${track.title || ''}`;
+  return wantedArtists.every((name) => sharesArtist(name, hay));
+}
+
 function evaluateSaavnCandidates(results, target) {
   if (!results || !results.length) return null;
 
+  const required = target.requiredArtists || [];
   const eligible = results.filter(
     (t) =>
       (t.encrypted || t.streams?.length || t.streamUrl) &&
       !NOT_THE_SONG.test(t.title) &&
       !NOT_THE_SONG.test(t.album || '') &&
-      (!target.artist || sharesArtist(target.artist, (t.artists || []).join(', '))),
+      (!target.artist || sharesArtist(target.artist, (t.artists || []).join(', '))) &&
+      (!required.length || hasAllArtists(t, required)) &&
+      (!target.durationSec || target.isVideo || !t.duration || Math.abs(t.duration - target.durationSec) <= 15),
   );
   if (!eligible.length) return null;
 
   const candidates = eligible.map((t) => ({ ...asCandidate(t), track: t }));
   let matches = ranked(candidates, target);
   if (!matches.length) return null;
+
+  // For multi-artist collabs, prefer candidates that credit all wanted artists over solo cuts.
+  const allWanted = artistNames(target.artist).map((n) => n.join(' ')).filter(Boolean);
+  if (allWanted.length > 1) {
+    const fullCredit = matches.filter((c) => hasAllArtists(c.track, allWanted));
+    if (fullCredit.length) matches = fullCredit;
+  }
 
   const exact = matches.filter((c) => withinSeconds(c, target, CREDIT_OVERRIDE_SEC));
   if (exact.length) return exact[0].track;
@@ -413,6 +446,9 @@ function evaluateSaavnCandidates(results, target) {
           Math.abs((b.durationSec || 1e6) - target.durationSec)
         );
       });
+      if (target.durationSec && Math.abs((byRuntime[0].durationSec || 1e6) - target.durationSec) > 8) {
+        return null;
+      }
       return byRuntime[0].track;
     }
     matches = [canonical];

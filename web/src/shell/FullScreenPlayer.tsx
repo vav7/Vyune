@@ -20,7 +20,7 @@ import { ExplicitBadge } from '@/components/music/ExplicitBadge';
 import { FavoriteButton } from '@/components/music/FavoriteButton';
 import { albumHref, artistLink } from '@/components/music/links';
 import { AppleMotionArtwork } from '@/components/music/AppleMotionArtwork';
-import { MvPlayer } from '@/components/music/MvPlayer';
+import { OfficialMvPlayer } from '@/components/music/OfficialMvPlayer';
 import { artModeStore } from '@/store/artMode';
 import { ArtVolume } from './ArtControls';
 import { PlayerMenu } from './PlayerMenu';
@@ -195,7 +195,6 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
   const [settled, setSettled] = createSignal(false);
   // The playing song's motion artwork, once it is on screen: the backdrop frosts a copy of it.
   const [motionVideo, setMotionVideo] = createSignal<HTMLVideoElement | null>(null);
-  const [mvStreamSrc, setMvStreamSrc] = createSignal<string | null>(null);
   const [mvReady, setMvReady] = createSignal(false);
   const tint = useSongTint();
 
@@ -368,16 +367,11 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
     if (!playerStore.current) playerStore.setFullscreen(false);
   });
 
-  // Reset MV ready state strictly on track switch or mode exit (never spuriously during playback)
-  let lastFsTrackId: string | null = null;
   createEffect(() => {
-    const curId = playerStore.current?.id || null;
-    if (curId !== lastFsTrackId) {
-      lastFsTrackId = curId;
-      setMvReady(false);
-    } else if (artModeStore.mode !== 'mv') {
-      setMvReady(false);
-    }
+    const id = playerStore.current?.id;
+    void id;
+    if (artModeStore.mode !== 'mv') setMvReady(false);
+    else setMvReady(false);
   });
 
   const toggleBrowserFullScreen = () => {
@@ -444,26 +438,19 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
         const showLyrics = () => panel() === 'lyrics';
         const showQueue = () => panel() === 'queue';
         const column = () => showLyrics() || showQueue();
-
-        // Cinematic 16:9 in MV mode once video has loaded and is ready;
-        // stays in pure square 1:1 while buffering / resolving to eliminate jarring aspect ratio jumps.
         const isMvActive = createMemo(() => artModeStore.mode === 'mv' && mvReady());
 
-        // Responsive artwork stage width & height: sleek cinematic 16:9 in active MV mode,
-        // locked square 1:1 in static art / motion visualizer mode / buffering MV mode
-        const stageWidth = createMemo(() => {
-          if (isMvActive()) {
-            return 'min(44vw, calc((100dvh - 240px) * 16 / 9), 680px)';
-          }
-          return 'min(42vw, calc(100dvh - 160px), 640px)';
-        });
-
-        const stageHeight = createMemo(() => {
-          if (isMvActive()) {
-            return 'calc(min(44vw, calc((100dvh - 240px) * 16 / 9), 680px) * 9 / 16)';
-          }
-          return stageWidth();
-        });
+        // Smoothly expands to the right into 16:9 widescreen when Official Video is ready.
+        const stageWidth = createMemo(() =>
+          isMvActive()
+            ? 'min(48vw, calc((100dvh - 220px) * 16 / 9), 740px)'
+            : 'min(42vw, calc(100dvh - 160px), 640px)',
+        );
+        const stageHeight = createMemo(() =>
+          isMvActive()
+            ? 'calc(min(48vw, calc((100dvh - 220px) * 16 / 9), 740px) * 9 / 16)'
+            : stageWidth(),
+        );
 
         const [lyricsEverOpened, setLyricsEverOpened] = createSignal(false);
         createEffect(() => {
@@ -505,10 +492,8 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
             <ArtworkBackdrop
               artworkUrl={poster()[0] ?? thumbCandidates(artworkTrack())[0] ?? current().thumb ?? null}
               fallbackUrl={current().thumb}
-              videoSrc={artModeStore.mode === 'mv' ? mvStreamSrc() : null}
               motionVideo={settled() ? motionVideo() : null}
               mode={artModeStore.mode}
-              videoReady={artModeStore.mode === 'mv' && isMvActive()}
             />
 
             {/* The pull handle spans the top edge so it is easy to catch with a thumb. */}
@@ -557,7 +542,7 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
               data-lyrics={column() || undefined}
             >
               <section
-                class={`poster-col flex min-w-0 flex-col${showQueue() ? ' max-md:order-2 max-md:w-full' : ''}`}
+                class={`poster-col flex min-w-0 flex-col transition-[width] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]${showQueue() ? ' max-md:order-2 max-md:w-full' : ''}`}
                 style={{
                   width: stageWidth(),
                   'max-width': '100%',
@@ -566,7 +551,7 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
               >
                 {/* Apple-grade squarish card with subtle curve, morphing smoothly into 16:9 only once MV is playing & ready */}
                 <div
-                  class={`fs-poster group/poster relative rounded-[16px] overflow-hidden bg-black/50 shadow-[0_28px_70px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.28)] border border-white/18 transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer select-none group-data-[idle=true]:scale-[0.98]${playerStore.playing || playerStore.loading ? '' : ' scale-[0.94]'}`}
+                  class={`fs-poster group/poster relative rounded-[12px] overflow-hidden bg-black/50 shadow-[0_28px_70px_rgba(0,0,0,0.85)] border border-white/14 transition-[width,height,transform,opacity] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer select-none group-data-[idle=true]:scale-[0.98]${playerStore.playing || playerStore.loading ? '' : ' scale-[0.94]'}`}
                   style={{
                     width: stageWidth(),
                     height: stageHeight(),
@@ -577,56 +562,37 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
                   }}
                 >
                   <div class="absolute inset-0 size-full">
-                    {/* Base Layer: High-Res Album Artwork — ALWAYS VISIBLE! Zero black screen while MV resolves */}
+                    {/* Base Layer: High-Res Album Artwork */}
                     <div
                       class="absolute inset-0 size-full transition-opacity duration-500 ease-out"
-                      classList={{
-                        'opacity-100': !isMvActive(),
-                        'opacity-0': isMvActive(),
-                      }}
+                      classList={{ 'opacity-100': !isMvActive(), 'opacity-0': isMvActive() }}
                     >
                       <Show when={poster()[0]}>
                         <Artwork
                           candidates={poster()}
                           track={artworkTrack()}
                           displayWidth={900}
-                          radius="14px"
+                          radius="12px"
                           eager
-                          class="size-full rounded-[14px] object-cover"
+                          class="size-full rounded-[12px] object-cover"
                         />
                       </Show>
                     </div>
 
                     {/* Layer 2: Apple Motion Visualizer */}
                     <Show when={artModeStore.mode === 'motion' && settled()}>
-                      <div
-                        class="absolute inset-0 size-full overflow-hidden rounded-[14px] transition-opacity duration-500 ease-out"
-                        classList={{
-                          'opacity-100': artModeStore.mode === 'motion',
-                          'opacity-0': artModeStore.mode !== 'motion',
-                        }}
-                      >
+                      <div class="absolute inset-0 size-full overflow-hidden rounded-[12px] transition-opacity duration-500 ease-out">
                         <AppleMotionArtwork track={current()} onVideo={setMotionVideo} />
                       </div>
                     </Show>
 
-                    {/* Layer 3: YouTube 16:9 Music Video with Smooth Fade-in */}
-                    <Show when={artModeStore.mode === 'mv'}>
+                    {/* Layer 3: Official Music Video (starts only after audio is ready, then expands smoothly) */}
+                    <Show when={artModeStore.mode === 'mv' && settled() && !playerStore.loading}>
                       <div
-                        class="absolute inset-0 size-full overflow-hidden rounded-[14px] z-10 transition-opacity duration-500 ease-out"
-                        classList={{
-                          'opacity-100 pointer-events-auto': isMvActive(),
-                          'opacity-0 pointer-events-none': !isMvActive(),
-                        }}
+                        class="absolute inset-0 size-full overflow-hidden rounded-[12px] z-10 transition-opacity duration-500 ease-out"
+                        classList={{ 'opacity-100 pointer-events-auto': isMvActive(), 'opacity-0 pointer-events-none': !isMvActive() }}
                       >
-                        <MvPlayer
-                          track={current()}
-                          active={true}
-                          onVideo={setMotionVideo}
-                          onStreamSrc={setMvStreamSrc}
-                          onReady={setMvReady}
-                          class="size-full rounded-[14px]"
-                        />
+                        <OfficialMvPlayer track={current()} onReady={setMvReady} onVideo={setMotionVideo} class="rounded-[12px]" />
                       </div>
                     </Show>
                   </div>

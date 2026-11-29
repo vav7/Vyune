@@ -1,17 +1,16 @@
 import { createStore, unwrap } from 'solid-js/store';
 
 /**
- * The 3 player presentation modes:
+ * The 2 player presentation modes:
  * - 'art': Normal static high-resolution artwork
- * - 'visualiser': Dynamic visualizer cycling live album art -> 30s clips of all MV versions -> loop
- * - 'mv': Full official YouTube Music Video synchronized with audio playhead
+ * - 'motion': Apple Music live animated artwork
  */
 export type ArtMode = 'art' | 'motion' | 'mv';
 export const ART_MODES: ArtMode[] = ['art', 'motion', 'mv'];
 export const ART_MODE_LABEL: Record<ArtMode, string> = {
   art: 'Static Artwork',
   motion: 'Apple Visualizer',
-  mv: 'Music Video',
+  mv: 'Official Video',
 };
 
 const KEY = 'mc_artmode_v5';
