@@ -518,22 +518,6 @@ app.get('/api/mv/resolve', async (c) => {
   return c.json(mv?.videoId ? mv : { videoId: null, available: false, title, thumbnail: '' });
 });
 
-app.get('/api/video/stream', async (c) => {
-  const id = String(c.req.query('id') || '').trim();
-  if (!id) return c.json({ error: 'id required' }, 400);
-  const meta = await yt.resolveVideoStream(id);
-  if (!meta?.url) return c.json({ error: 'stream_unavailable' }, 404);
-  return c.json({
-    videoId: meta.videoId,
-    url: meta.url,
-    proxy: `/api/video/${encodeURIComponent(meta.videoId)}`,
-    mime: meta.mime,
-    width: meta.width,
-    height: meta.height,
-    quality: meta.quality,
-  });
-});
-
 app.on(['GET', 'HEAD'], '/api/video/:id', async (c) => {
   const id = String(c.req.param('id') || '').trim();
   if (!id) return c.json({ error: 'id required' }, 400);
