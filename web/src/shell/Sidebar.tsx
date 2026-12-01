@@ -41,7 +41,7 @@ function size24({ size: _size, ...props }: NavIconProps) {
 
 // A sidebar row; NavLink sets aria-current on the page's own row. (No nested backdrop-blur inside .sidebar-glass!)
 const item =
-  'group relative flex h-11 items-center gap-3 mb-1.5 px-3.5 rounded-[12px] type-[600_14px/20px] tracking-[-0.01em] text-secondary transition-colors duration-150 hover:bg-white/[0.08] hover:text-white active:scale-[0.98] aria-[current=page]:bg-white/[0.12] aria-[current=page]:text-white aria-[current=page]:border aria-[current=page]:border-white/[0.12]';
+  'group relative flex h-10 w-full items-center gap-3 mb-1 px-3 rounded-[7px] border border-transparent text-left type-[600_14px/20px] tracking-[-0.01em] text-secondary transition-all duration-150 ease-out hover:bg-white/[0.07] hover:border-white/[0.07] hover:text-white active:scale-[0.985] aria-[current=page]:bg-white/[0.12] aria-[current=page]:text-white aria-[current=page]:border-white/[0.14] aria-[current=page]:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]';
 // Apple's glyphs, drawn at 24px (their 24-unit box).
 const icon = 'inline-grid size-6 flex-none place-items-center text-current transition-colors group-aria-[current=page]:text-key';
 const navLabel = 'min-w-0 truncate';
@@ -82,8 +82,8 @@ export function Sidebar() {
         data-sidebar
       >
         <div class="mt-2 flex h-18 items-center px-6">
-          <PrefetchLink to="/" class="group inline-flex items-center gap-2.5 rounded-[6px]" aria-label="VYUNE, Home" onClick={close}>
-            <span class="brand-glass grid size-11 shrink-0 place-items-center rounded-[12px] transition-transform duration-300 group-hover:scale-[1.04]"><LogoMark size={26} /></span>
+          <PrefetchLink to="/" class="group inline-flex items-center gap-2.5 rounded-[7px]" aria-label="VYUNE, Home" onClick={close}>
+            <span class="brand-glass grid size-11 shrink-0 place-items-center rounded-[8px] transition-transform duration-300 group-hover:scale-[1.04]"><LogoMark size={26} /></span>
             <span class="flex min-w-0 flex-col">
               <span class="type-[650_18px/22px] tracking-[0.2em]">VYUNE</span>
               <span class="mt-0.5 whitespace-nowrap type-[500_7px/9px] tracking-[0.25em] text-secondary">FEEL EVERY FREQUENCY</span>
