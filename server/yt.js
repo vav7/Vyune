@@ -1999,7 +1999,7 @@ const INDIAN_LABELS_RE =
 const GLOBAL_LABELS_RE =
   /\b(vevo|atlantic|interscope|republic|columbia|warner|universal|def\s*jam|rca\s*records|capitol|island\s*records|epic\s*records|fueled\s*by\s*ramen|monstercat|spinnin|ultra\s*records|hybe|jyp|smtown|yg\s*entertainment|xl\s*recordings|beggars|domino|sub\s*pop|matador|4ad|virgin\s*records|emi|geffen|polydor|parlophone)\b/i;
 
-const ROMAN = { ii: '2', iii: '3', iv: '4', v: '5' };
+const ROMAN = { ii: '2', iii: '3', iv: '4' };
 
 const tokens = (s = '') =>
   s
@@ -2070,8 +2070,13 @@ const ARTIST_STOPWORDS = new Set(['the', 'and', 'for', 'with', 'feat', 'ft', 'dj
 
 export function pickBestMusicVideo(candidates, { cleanTitle, cleanArtist, album = '', targetDuration = 0, returnAll = false }) {
   const titleWords = tokens(cleanTitle).filter((w) => w.length > 1);
+  const primaryArtist = (cleanArtist || '').split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].trim();
+  const primaryArtistWords = tokens(primaryArtist).filter((w) => w.length >= 3 && !ARTIST_STOPWORDS.has(w));
   const artistWords = tokens(cleanArtist).filter((w) => w.length >= 3 && !ARTIST_STOPWORDS.has(w));
-  const albumWords = tokens(album).filter((w) => w.length >= 3);
+  const cleanAlbum = (album || '')
+    .replace(/\((?:from|original motion picture|soundtrack)[^)]*\)/gi, (m) => m.replace(/\b(?:from|original|motion|picture|soundtrack)\b/gi, ' '))
+    .replace(/\[.*?\]/g, ' ');
+  const albumWords = tokens(cleanAlbum).filter((w) => w.length >= 3 && !ARTIST_STOPWORDS.has(w) && w !== 'from' && !titleWords.includes(w));
   const srcText = `${cleanTitle} ${album}`;
   const normCleanTitle = tokens(cleanTitle).join(' ');
   const normCleanArtist = tokens(cleanArtist).join(' ');
@@ -2132,12 +2137,14 @@ export function pickBestMusicVideo(candidates, { cleanTitle, cleanArtist, album 
     const hasOfficialTag = /\bofficial\s*(music\s*)?video\b|\bofficial\s*mv\b/i.test(rawTitle);
     if (!isYtMusicOmv && !hasOfficialTag && authority === 'verified') continue;
 
-    // For label or generic verified channels, confirm full primary artist OR album appears in title/artists
+    // For label or generic verified channels, confirm primary artist OR >=2 artist tokens OR album appears in title/artists
     if (authority === 'indian_label' || authority === 'global_label' || authority === 'verified' || authority === 'ytmusic_omv') {
       const lower = `${rawTitle} ${(v?.artists || []).join(' ')} ${channel}`.toLowerCase();
       const normRaw = tokens(`${rawTitle} ${(v?.artists || []).join(' ')} ${channel}`).join(' ');
       const hasFullArtist = normCleanArtist.length >= 3 && normRaw.includes(normCleanArtist);
-      const hasArtistTokens = artistWords.length > 0 && artistWords.every((w) => lower.includes(w));
+      const hasPrimaryArtist = primaryArtistWords.length > 0 && primaryArtistWords.every((w) => lower.includes(w));
+      const matchedArtistCount = artistWords.filter((w) => lower.includes(w)).length;
+      const hasArtistTokens = hasPrimaryArtist || (artistWords.length > 0 && matchedArtistCount >= Math.min(2, artistWords.length));
       const hasAlbum = albumWords.length > 0 && albumWords.every((w) => lower.includes(w));
       if (!hasFullArtist && !hasArtistTokens && !hasAlbum) continue;
     }

@@ -21,7 +21,7 @@ export function OfficialMvPlayer(props: {
   let recoveredIds = new Set<string>();
 
   const mvQuery = useQuery(() => ({
-    queryKey: ['mv-resolve-v3', props.track.id, props.track.title, (props.track.artists || []).join('|')],
+    queryKey: ['mv-resolve-v4', props.track.id, props.track.title, (props.track.artists || []).join('|')],
     queryFn: ({ signal }) => api.resolveMv(props.track, signal),
     staleTime: 24 * 60 * 60_000,
     retry: false,
