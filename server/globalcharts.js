@@ -34,6 +34,15 @@ export function globalTopTracks(limit = 20) {
         }
       } catch {}
     }
+    try {
+      const searched = await yt.searchPlaylists('Top 50 Global Billboard Hot 100', 4);
+      for (const item of searched || []) {
+        if (!item?.id) continue;
+        const pl = await yt.getPlaylist(item.id, { pages: 1 }).catch(() => null);
+        const valid = (pl?.tracks || []).filter((t) => t?.id && t?.title && t?.thumb).slice(0, limit);
+        if (valid.length >= 10) return valid;
+      }
+    } catch {}
     return [];
   });
 }

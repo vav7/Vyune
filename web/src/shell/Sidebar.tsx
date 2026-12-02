@@ -41,7 +41,7 @@ function size24({ size: _size, ...props }: NavIconProps) {
 
 // A sidebar row; NavLink sets aria-current on the page's own row. (No nested backdrop-blur inside .sidebar-glass!)
 const item =
-  'group relative flex h-10 w-full items-center gap-3 mb-1 px-3 rounded-[7px] border border-transparent text-left type-[600_14px/20px] tracking-[-0.01em] text-secondary transition-all duration-150 ease-out hover:bg-white/[0.07] hover:border-white/[0.07] hover:text-white active:scale-[0.985] aria-[current=page]:bg-white/[0.12] aria-[current=page]:text-white aria-[current=page]:border-white/[0.14] aria-[current=page]:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]';
+  'group relative flex h-9 w-full items-center gap-2.5 mb-0.5 px-3 rounded-[6px] border-0 shadow-none text-left type-[500_13.5px/18px] tracking-[-0.01em] text-secondary transition-colors duration-150 ease-out hover:bg-white/[0.06] hover:text-white active:scale-[0.985] aria-[current=page]:bg-white/[0.11] aria-[current=page]:font-semibold aria-[current=page]:text-white';
 // Apple's glyphs, drawn at 24px (their 24-unit box).
 const icon = 'inline-grid size-6 flex-none place-items-center text-current transition-colors group-aria-[current=page]:text-key';
 const navLabel = 'min-w-0 truncate';

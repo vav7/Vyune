@@ -598,7 +598,7 @@ async function buildHome() {
   return empty ? null : out; // nothing at all is a miss, not an answer to keep
 }
 
-app.get('/api/home', async (c) => c.json((await homeCache.resolve('home:v2', buildHome)) || { charts: { tracks: [], items: [] }, global: { tracks: [] }, newReleases: [], genres: { categories: [] }, curated: { rows: [] }, apple: { playlists: [] } }));
+app.get('/api/home', async (c) => c.json((await homeCache.resolve('home:v3', buildHome)) || { charts: { tracks: [], items: [] }, global: { tracks: [] }, newReleases: [], genres: { categories: [] }, curated: { rows: [] }, apple: { playlists: [] } }));
 
 app.get('/api/playlist', async (c) => {
   const id = String(c.req.query('id') || '');

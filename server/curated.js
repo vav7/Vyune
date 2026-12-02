@@ -10,30 +10,29 @@
 import { TTLCache, AsyncResolver, withTimeout } from './cache.js';
 import * as yt from './yt.js';
 
+const REGIONAL_RE = /\b(?:bollywood|desi|hindi|punjabi|tollywood|kollywood|sandalwood|mollywood|i-pop|indian|bhojpuri|haryanvi|marathi|tamil|telugu|kannada|malayalam|bengali|gujarati)\b/i;
+
 const ROWS = [
-  {
-    id: 'desi',
-    title: 'Bollywood & Hindi',
-    detail: 'The film hits, the romance and the evergreens',
-    match: [/^hindi$/i, /bollywood/i, /^indian pop$/i, /^punjabi$/i, /desi hip/i, /ghazal|sufi/i],
-  },
   {
     id: 'global',
     title: 'Global Hits',
     detail: 'What the world is playing right now',
     match: [/^pop$/i, /^hip-hop$/i, /^dance & electronic$/i, /r&b/i, /^k-pop$/i, /^latin$/i],
+    excludeRegional: true,
   },
   {
     id: 'mood',
     title: 'Mood & Moments',
     detail: 'A sound for exactly how you feel',
     match: [/^feel good$/i, /^romance$/i, /^chill$/i, /^party$/i, /^energi[sz]e$/i, /^sad$/i],
+    excludeRegional: true,
   },
   {
     id: 'focus',
     title: 'Workout, Focus & Late Nights',
     detail: 'Built for the gym, the desk and the drive home',
     match: [/^workout$/i, /^focus$/i, /^commute$/i, /^sleep$/i, /^gaming$/i, /^travel$/i],
+    excludeRegional: true,
   },
 ];
 
@@ -62,7 +61,11 @@ async function buildRow(row, categories) {
   );
 
   // Round-robin across the categories so one genre does not take the whole row.
-  const pools = lists.map((l) => (l?.items || []).filter((c) => c.kind === 'playlist' && c.thumb));
+  const pools = lists.map((l) =>
+    (l?.items || []).filter(
+      (c) => c.kind === 'playlist' && c.thumb && (!row.excludeRegional || !REGIONAL_RE.test(String(c.title || '')))
+    )
+  );
   const official = [];
   const rest = [];
   const seen = new Set();
@@ -87,7 +90,7 @@ async function buildRow(row, categories) {
 }
 
 export async function curatedHome() {
-  return cache.resolve('curated', async () => {
+  return cache.resolve('curated:v2', async () => {
     const categories = await withTimeout(yt.genreCategories(), 9000, null);
     if (!categories?.length) return null;
     const rows = (await Promise.all(ROWS.map((row) => buildRow(row, categories).catch(() => null)))).filter(Boolean);
