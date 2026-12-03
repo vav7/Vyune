@@ -3,6 +3,7 @@
  * right that appears once there is something to clear. Return submits too. */
 
 import { createEffect, on, onMount, Show } from 'solid-js';
+import { X } from 'lucide-solid';
 import { SearchIcon } from '@/components/icons/NavIcons';
 
 export function SearchBar(props: {
@@ -25,7 +26,7 @@ export function SearchBar(props: {
   return (
     <form
       role="search"
-      class="sr-field flex h-12 w-full max-w-[640px] items-center gap-3 rounded-full border border-white/[0.12] bg-white/[0.06] px-4 transition-colors duration-200 focus-within:border-white/25 focus-within:bg-white/[0.09]"
+      class="sr-field flex h-12 w-full max-w-[640px] items-center gap-3 rounded-full border border-white/[0.14] bg-white/[0.07] px-4 backdrop-blur-xl transition-all duration-200 focus-within:border-white/25 focus-within:bg-white/[0.10]"
       onSubmit={(event) => {
         event.preventDefault();
         props.onSubmit(input.value);
@@ -50,14 +51,14 @@ export function SearchBar(props: {
       <Show when={props.value}>
         <button
           type="button"
-          class="grid size-7 flex-none place-items-center rounded-full bg-white/[0.12] hover:bg-white/[0.22] text-white/90 border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] transition-all active:scale-90"
+          class="grid size-7 flex-none place-items-center rounded-full bg-white/[0.09] text-white/75 backdrop-blur-md transition-all duration-150 hover:bg-white/[0.18] hover:text-white active:scale-90"
           aria-label="Clear search"
           onClick={() => {
             props.onClear();
             input.focus();
           }}
         >
-          <svg viewBox="0 0 12 12" class="size-2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8" /></svg>
+          <X size={14} strokeWidth={2} />
         </button>
       </Show>
     </form>

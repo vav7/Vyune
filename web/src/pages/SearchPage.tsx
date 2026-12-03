@@ -553,7 +553,7 @@ export default function SearchPage() {
     <Portal>
       <Show when={!playerStore.fullscreen}>
         <div
-          class="search-sheet fixed top-[2px] right-[2px] bottom-[2px] left-[max(2px,var(--web-navigation-width))] z-[calc(var(--z-web-chrome)-2)] flex flex-col overflow-hidden rounded-[6px] border border-white/[0.08] bg-[#0b0b0d]/95 text-primary shadow-[0_24px_60px_rgba(0,0,0,0.8)] max-md:inset-0 max-md:rounded-none"
+          class="search-sheet fixed top-[2px] right-[2px] bottom-[2px] left-[max(2px,var(--web-navigation-width))] z-[calc(var(--z-web-chrome)-2)] flex flex-col overflow-hidden rounded-[6px] border border-white/[0.12] bg-black/50 backdrop-blur-[32px] backdrop-saturate-[2] text-primary shadow-[0_24px_60px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.16)] max-md:inset-0 max-md:rounded-none"
           role="dialog"
           aria-label="Search"
           data-search-sheet
