@@ -513,7 +513,7 @@ function queuePrefetch(track: Track, priority = false) {
       .catch(() => undefined);
     void queryClient
       .prefetchQuery({
-        queryKey: ['mv-resolve-v4', track.id, track.title, (track.artists || []).join('|')],
+        queryKey: ['mv-resolve-v9', track.id, track.title, (track.artists || []).join('|')],
         queryFn: ({ signal }) => apiClient.resolveMv(track, signal),
         staleTime: 24 * 60 * 60_000,
       })

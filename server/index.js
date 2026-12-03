@@ -330,20 +330,18 @@ app.get('/api/stream', async (c) => {
         return instantSaavn;
       }
 
-      // For studio tracks (not video/upload), race remaining JioSaavn with fast tokenless YouTube audio.
-      // For video/upload tracks, NEVER stream the video's raw audio first—resolve the studio recording!
+      // Instant race: JioSaavn 320kbps studio vs YouTube studio/ATV audio (rejecting MV video cuts).
       if (!isUpload && id && /^[\w-]{11}$/.test(id)) {
         const fastYtPromise = (async () => {
           const fast = await yt.resolveFastAudio(id, preferOpus).catch(() => null);
-          return fast
-            ? withProxy({
-                url: fast.url,
-                source: 'yt',
-                mime: fast.mime,
-                bitrate: fast.bitrate,
-                contentLength: fast.contentLength,
-              })
-            : null;
+          if (!fast?.url || fast.isVideoCut) return null;
+          return withProxy({
+            url: fast.url,
+            source: 'yt',
+            mime: fast.mime,
+            bitrate: fast.bitrate,
+            contentLength: fast.contentLength,
+          });
         })();
 
         const raceWinner = await Promise.any([
