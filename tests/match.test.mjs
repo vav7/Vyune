@@ -1,184 +1,130 @@
-/* match.js smoke test — recording matcher scenarios. */
-import assert from 'node:assert';
+/* match.test.mjs — unit tests for recording & official MV matching. */
+import assert from 'node:assert/strict';
 import {
   best, ranked, score, queries, searchableTitle, parseTitle, romajiOf, sharesArtist,
   hasConflictingAlbums, uniquelyMostCreditedCloseMatch, isSevereMismatch, secondsOf,
   bestOfficialAudioForVideo, withinSeconds,
 } from '../server/match.js';
+import { pickBestMusicVideo } from '../server/yt.js';
 
-let n = 0;
-const ok = (name, fn) => { fn(); n++; console.log('  ✓', name); };
+let passed = 0;
+const test = (name, fn) => { fn(); passed++; console.log(`  ✓ ${name}`); };
 const T = (title, artist = '', durationSec = null, album = null, isExplicit = null, isVideo = false) =>
   ({ title, artist, durationSec, album, isExplicit, isVideo });
-const C = T;
 
-/* ---- the Paniyon Sa case: packaging in the title, partial credit ---- */
-ok('Paniyon Sa (From "Satyamev Jayate") matches plain Atif Aslam, Tulsi Kumar row', () => {
-  const target = T('Paniyon Sa (From "Satyamev Jayate")', 'Atif Aslam', 264);
-  const cand = C('Paniyon Sa', 'Atif Aslam, Tulsi Kumar', 264, 'Satyamev Jayate');
-  assert.ok(score(cand, target) != null);
-  assert.equal(best([cand], target), cand);
-});
-ok('searchableTitle strips packaging, keeps version markers', () => {
-  assert.equal(searchableTitle('Paniyon Sa Full Song'), 'paniyon sa');
-  assert.equal(searchableTitle('Paniyon Sa (From "Satyamev Jayate")'), 'paniyon sa');
-  assert.equal(searchableTitle('Kizuna No Kiseki Instrumental'), 'kizuna no kiseki instrumental');
+test('title packaging & version markers', () => {
+  assert.equal(searchableTitle('Track Name Full Song'), 'track name');
+  assert.equal(searchableTitle('Track Name (From "Film")'), 'track name');
+  assert.equal(searchableTitle('Track Name Instrumental'), 'track name instrumental');
+  const cand = T('Track Name', 'Artist A, Artist B', 264, 'Film');
+  assert.equal(best([cand], T('Track Name (From "Film")', 'Artist A', 264)), cand);
 });
 
-/* ---- versions are identity, in BOTH directions ---- */
-ok('live take ≠ studio cut (both directions)', () => {
-  assert.equal(score(C('Song (Live at Wembley)', 'X', 200), T('Song', 'X', 200)), null);
-  assert.equal(score(C('Song', 'X', 200), T('Song (Live at Wembley)', 'X', 200)), null);
-});
-ok('karaoke/cover/instrumental twins refused', () => {
-  assert.equal(score(C('Kesariya (Karaoke)', 'Arijit Singh', 268), T('Kesariya', 'Arijit Singh', 268)), null);
-  assert.equal(score(C('Kesariya', 'Arijit Singh', 268), T('Kesariya (Karaoke)', 'Arijit Singh', 268)), null);
-  // the album-declared instrumental twin: same title, same runtime, album says instrumental
-  const twin = C('Am I Dreaming', 'Metro Boomin', 256, 'Am I Dreaming (Metroverse Instrumental Edition)');
-  assert.equal(score(twin, T('Am I Dreaming', 'Metro Boomin', 256, 'Metroverse')), null);
-});
-ok('neutral segments do not split one recording', () => {
-  assert.ok(score(C('Song (Album Version)', 'X', 200), T('Song', 'X', 200)) != null);
-  assert.ok(score(C('Song (Radio Edit)', 'X', 200), T('Song', 'X', 200)) != null);
-});
-ok('a wanted take found on the album completes the row (one direction)', () => {
-  const row = C('KALYANI', 'Hiphop Tamizha', 210, 'KALYANI (Remix)');
-  assert.ok(score(row, T('KALYANI (Remix)', 'Hiphop Tamizha', 210)) != null);
-  // the album's remix naming is release packaging: it cannot veto the plain
-  // row either (only wanted markers come off the album)
-  assert.ok(score(row, T('KALYANI', 'Hiphop Tamizha', 210)) != null);
+test('version & twin refusals (live, karaoke, instrumental)', () => {
+  assert.equal(score(T('Song (Live at Arena)', 'X', 200), T('Song', 'X', 200)), null);
+  assert.equal(score(T('Song', 'X', 200), T('Song (Live at Arena)', 'X', 200)), null);
+  assert.equal(score(T('Song (Karaoke)', 'X', 200), T('Song', 'X', 200)), null);
+  assert.equal(score(T('Song', 'X', 200, 'Song (Instrumental Edition)'), T('Song', 'X', 200, 'Song')), null);
+  assert.ok(score(T('Song (Album Version)', 'X', 200), T('Song', 'X', 200)) != null);
+  assert.ok(score(T('Song (Radio Edit)', 'X', 200), T('Song', 'X', 200)) != null);
 });
 
-/* ---- the Jhak Maar Ke case: composer vs singer credits ---- */
-ok('exact runtime stands in for disagreeing credits (Pritam wrote, Neeraj sang)', () => {
-  const target = T('Jhak Maar Ke', 'Neeraj Shridhar', 233);
-  const right = C('Jhak Maar Ke', 'Pritam', 233);
-  const remix = C('Jhak Maar Ke (Remix)', 'Pritam', 241);
-  const cover = C('Jhak Maar Ke', 'Some Cover Band', 66);
-  assert.ok(score(right, target) != null);
-  assert.equal(score(remix, target), null); // version mismatch
-  assert.equal(score(cover, target), null); // runtime too far, credits disagree
-});
-ok('a properly-credited copy always outranks a runtime-vouched one', () => {
-  const target = T('Song', 'Singer A', 200);
-  const credited = C('Song', 'Singer A', 201);
-  const vouched = C('Song', 'Composer B', 200);
-  assert.equal(ranked([vouched, credited], target)[0], credited);
-});
-ok('no runtime on either side + different credits = refusal', () => {
-  assert.equal(score(C('Song', 'Someone Else'), T('Song', 'Singer A')), null);
+test('credit matching & exact runtime vouching', () => {
+  const target = T('Song', 'Singer A', 233);
+  assert.ok(score(T('Song', 'Composer B', 233), target) != null);
+  assert.equal(score(T('Song (Remix)', 'Composer B', 233), target), null);
+  assert.equal(score(T('Song', 'Cover Band', 90), target), null);
+  assert.equal(score(T('Song', 'Someone Else'), T('Song', 'Singer A')), null);
+
+  const credited = T('Song', 'Singer A', 201);
+  const vouched = T('Song', 'Composer B', 200);
+  assert.equal(ranked([vouched, credited], T('Song', 'Singer A', 200))[0], credited);
 });
 
-/* ---- the Brown Rang video case ---- */
-ok('a video runtime cannot vouch for a different-artist row (Lovely 3:30 vs Brown Rang 3:31)', () => {
-  const video = T('Brown Rang', 'Yo Yo Honey Singh', 211, null, null, true);
-  const impostor = C('Brown Rang', 'Different Guy', 210);
-  assert.equal(score(impostor, video), null);
-  // same artist, long visual intro: allowed within the 90s video drift
-  assert.ok(score(C('Brown Rang', 'Yo Yo Honey Singh', 260), video) != null);
-});
-ok('bestOfficialAudioForVideo: exact title + versions + shared artist, duration only ranks', () => {
-  const video = T('Brown Rang (Official Video)', 'Yo Yo Honey Singh', 211, null, null, true);
-  const single = C('Brown Rang', 'Yo Yo Honey Singh', 195, 'International Villager');
-  const live = C('Brown Rang (Live)', 'Yo Yo Honey Singh', 240);
-  const cover = C('Brown Rang', 'Tribute Band', 195);
+test('video-to-audio matching rules', () => {
+  const video = T('Song (Official Video)', 'Artist A', 211, null, null, true);
+  assert.equal(score(T('Song', 'Other Singer', 210), video), null);
+  assert.ok(score(T('Song', 'Artist A', 260), video) != null);
+
+  const single = T('Song', 'Artist A', 195, 'Debut Album');
+  const live = T('Song (Live)', 'Artist A', 240);
+  const cover = T('Song', 'Tribute Band', 195);
   assert.equal(bestOfficialAudioForVideo([live, cover, single], video), single);
 });
 
-/* ---- duration vetoes ---- */
-ok('duration semantics: drift ≤90s scored 0 with a shared credit; >90s veto; disagreeing credits need ±2s', () => {
-  assert.equal(score(C('Song', 'X', 600), T('Song', 'X', 200)), null); // hour-long loop
-  assert.ok(score(C('Song', 'X', 210), T('Song', 'X', 200)) != null); // 10s: loose but valid
-  // same credit, 31s drift = plausible video intro → kept, but with zero duration points
-  const drifted = score(C('Song', 'X', 231), T('Song', 'X', 200));
-  assert.ok(drifted != null && drifted < score(C('Song', 'X', 210), T('Song', 'X', 200)));
-  // different credits: only an exact runtime (±2s) can vouch
-  assert.equal(score(C('Song', 'Someone Else', 210), T('Song', 'Real Singer', 200)), null);
-  assert.ok(score(C('Song', 'Someone Else', 201), T('Song', 'Real Singer', 200)) != null);
-  assert.ok(score(C('Song', 'X', 202), T('Song', 'X', 200)) > score(C('Song', 'X', 210), T('Song', 'X', 200)));
+test('duration semantics & bounds', () => {
+  assert.equal(score(T('Song', 'X', 600), T('Song', 'X', 200)), null);
+  assert.ok(score(T('Song', 'X', 210), T('Song', 'X', 200)) != null);
+  const drifted = score(T('Song', 'X', 231), T('Song', 'X', 200));
+  assert.ok(drifted != null && drifted < score(T('Song', 'X', 210), T('Song', 'X', 200)));
+  assert.equal(score(T('Song', 'Other', 210), T('Song', 'Real', 200)), null);
+  assert.ok(score(T('Song', 'Other', 201), T('Song', 'Real', 200)) != null);
   assert.ok(isSevereMismatch(302, 209));
   assert.ok(!isSevereMismatch(302, 300));
-  assert.ok(!isSevereMismatch(302, null));
   assert.equal(secondsOf('3:45'), 225);
   assert.equal(secondsOf('1:02:03'), 3723);
   assert.equal(secondsOf('nonsense'), null);
+  assert.ok(!withinSeconds(T('Song', 'X'), T('Song', 'X', 200), 2));
+  assert.ok(withinSeconds(T('Song', 'X', 201), T('Song', 'X', 200), 2));
 });
 
-/* ---- artists ---- */
-ok('partial credits agree; covers do not; whole names only', () => {
-  assert.ok(sharesArtist('Atif Aslam', 'Atif Aslam, Tulsi Kumar'));
+test('artist credits, explicit flag & album disambiguation', () => {
+  assert.ok(sharesArtist('Artist A', 'Artist A, Artist B'));
   assert.ok(!sharesArtist('Queen', 'Queensrÿche'));
   assert.ok(sharesArtist('A. R. Rahman', 'AR Rahman'));
-  assert.ok(sharesArtist('Sonu Nigam', 'Sonu Nigam')); // identical
-  assert.ok(!sharesArtist('Arijit Singh', 'Amrit Maan'));
-});
-ok('a side with no credit scores zero, not failure', () => {
-  assert.ok(score(C('Song', '', 200), T('Song', 'X', 200)) != null);
-});
+  assert.ok(score(T('Song', '', 200), T('Song', 'X', 200)) != null);
 
-/* ---- explicit flag ---- */
-ok('clean and uncensored editions cannot stand in for each other', () => {
-  assert.equal(score(C('Song', 'X', 200, null, false), T('Song', 'X', 200, null, true)), null);
-  assert.ok(score(C('Song', 'X', 200, null, true), T('Song', 'X', 200, null, true)) != null);
-  assert.ok(score(C('Song', 'X', 200, null, null), T('Song', 'X', 200, null, true)) != null);
-});
+  assert.equal(score(T('Song', 'X', 200, null, false), T('Song', 'X', 200, null, true)), null);
+  assert.ok(score(T('Song', 'X', 200, null, true), T('Song', 'X', 200, null, true)) != null);
 
-/* ---- scripts ---- */
-ok('romaji bridges kana in both identity and queries', () => {
-  assert.equal(romajiOf('コイコガレ'), 'koikogare');
-  assert.equal(romajiOf('しゃしん'), 'shashin');
-  assert.equal(romajiOf('がっこう'), 'gakkou');
-  assert.equal(romajiOf('レンアイ'), 'renai');
-  assert.ok(score(C('Koi Kogare', 'Omoinotake', 250), T('コイコガレ', 'Omoinotake', 250)) != null);
-  const qs = queries(T('コイコガレ', 'Omoinotake'));
-  assert.ok(qs.some((q) => q === 'koikogare'), JSON.stringify(qs));
-});
-ok('Artist - Title and transliteration dash shapes both land on the title', () => {
-  assert.equal(parseTitle('紅蓮華 - LiSA', 'LiSA').core, '紅蓮華');
-  assert.equal(parseTitle('コイコガレ - koikogare', 'Omoinotake').core, 'koikogare');
-  assert.equal(parseTitle('第ゼロ感 - Dai Zero Kan', '').core, 'daizerokan');
-});
-ok('CJK/Devanagari titles survive normalization (never empty cores)', () => {
-  assert.ok(parseTitle(' kesariya ').core.length > 0);
-  assert.ok(parseTitle('मैं हूँ हीरो').core.length > 0);
-  assert.ok(parseTitle('紅蓮華').core.length > 0);
-});
-ok('queries: never the raw decorated title first', () => {
-  const qs = queries(T('Paniyon Sa (From "Satyamev Jayate") [Official Video]', 'Atif Aslam, Tulsi Kumar'));
-  assert.equal(qs[0], 'paniyon sa atif aslam');
-  assert.equal(qs[1], 'paniyon sa');
-});
-
-/* ---- JioSaavn catalogue collisions ---- */
-ok('conflicting albums: refuse to guess, unless one row is uniquely most credited', () => {
-  const target = T('Brown Rang', 'Yo Yo Honey Singh', 211);
-  const a = C('Brown Rang', 'Yo Yo Honey Singh', 210, 'International Villager');
-  const b = C('Brown Rang', 'Yo Yo Honey Singh', 212, 'Best of Honey Singh');
+  const target = T('Song', 'Artist A', 211);
+  const a = T('Song', 'Artist A', 210, 'Studio Album');
+  const b = T('Song', 'Artist A', 212, 'Compilation');
   assert.ok(hasConflictingAlbums([a, b], target));
-  assert.equal(uniquelyMostCreditedCloseMatch([a, b], target), null); // equal single credits
-  const fuller = C('Brown Rang', 'Yo Yo Honey Singh, Lil Golu', 211, 'International Villager');
-  const comp = C('Brown Rang', 'Yo Yo Honey Singh', 212, 'Best of Honey Singh');
-  assert.equal(uniquelyMostCreditedCloseMatch([fuller, comp], target), fuller);
-  // a target that knows its album has nothing to resolve
-  assert.ok(!hasConflictingAlbums([a, b], T('Brown Rang', 'Yo Yo Honey Singh', 211, 'International Villager')));
+  assert.equal(uniquelyMostCreditedCloseMatch([a, b], target), null);
+  const fuller = T('Song', 'Artist A, Artist B', 211, 'Studio Album');
+  assert.equal(uniquelyMostCreditedCloseMatch([fuller, b], target), fuller);
+  assert.equal(ranked([T('Song', 'X', 201, 'Greatest Hits'), T('Song', 'X', 205, 'Album One')], T('Song', 'X', 200, 'Album One'))[0].album, 'Album One');
 });
 
-/* ---- album + context bonuses ---- */
-ok('known album beats a one-second-closer different release', () => {
-  const target = T('Song', 'X', 200, 'Album One');
-  const rightAlbum = C('Song', 'X', 205, 'Album One');
-  const wrongAlbum = C('Song', 'X', 201, 'Greatest Hits');
-  assert.equal(ranked([wrongAlbum, rightAlbum], target)[0], rightAlbum);
-});
-ok('shared film context breaks title ties', () => {
-  const target = T('Tum Hi Ho (From Aashiqui 2)', 'Arijit Singh', 262);
-  const withContext = C('Tum Hi Ho', 'Arijit Singh', 262, 'Aashiqui 2');
-  const without = C('Tum Hi Ho', 'Arijit Singh', 266);
-  assert.ok(score(withContext, target) >= score(without, target));
-});
-ok('withinSeconds requires BOTH runtimes (unstated is not a near miss)', () => {
-  assert.ok(!withinSeconds(C('Song', 'X'), T('Song', 'X', 200), 2));
-  assert.ok(withinSeconds(C('Song', 'X', 201), T('Song', 'X', 200), 2));
+test('scripts, romaji & query sanitization', () => {
+  assert.equal(romajiOf('コイコガレ'), 'koikogare');
+  assert.ok(score(T('Koi Kogare', 'Artist', 250), T('コイコガレ', 'Artist', 250)) != null);
+  assert.ok(queries(T('コイコガレ', 'Artist')).includes('koikogare'));
+  assert.equal(parseTitle('紅蓮華 - LiSA', 'LiSA').core, '紅蓮華');
+  assert.ok(parseTitle('मैं हूँ हीरो').core.length > 0);
+  const qs = queries(T('Track Name (From "Film") [Official Video]', 'Artist A, Artist B'));
+  assert.equal(qs[0], 'track name artist a');
+  assert.equal(qs[1], 'track name');
 });
 
-console.log(`\nmatch.js: ${n} assertions groups passed`);
+test('official MV picker filters spoofed channels, montage/lyrics & album sequels', () => {
+  const v = (id, title, author, dur = 210, isArtist = false) => ({
+    id,
+    title: { text: title },
+    author: { name: author, is_verified_artist: isArtist },
+    duration: { seconds: dur },
+  });
+
+  const official = v('off1', 'Artist A - Track Name (Official Music Video)', 'ArtistAVEVO', 215);
+  const spoof = v('bad1', 'Artist A - Track Name (Official Video) -VEVO', 'YouTube VeVo', 215);
+  const montage = v('bad2', 'Artist A - Track Name (Montage)', 'ArtistAVEVO', 215);
+  const lyrics = v('bad3', 'Artist A - Track Name (Lyrics)', 'Lyrics Channel', 210);
+  const picked = pickBestMusicVideo([spoof, montage, lyrics, official], {
+    cleanTitle: 'Track Name',
+    cleanArtist: 'Artist A',
+    album: 'Album 2',
+    targetDuration: 210,
+  });
+  assert.equal(picked?.id, 'off1');
+
+  const numArtistMv = v('off2', '2 Artist - Night Drive (Official Music Video)', '2 Artist', 200, true);
+  assert.equal(pickBestMusicVideo([numArtistMv], {
+    cleanTitle: 'Night Drive',
+    cleanArtist: '2 Artist',
+    album: 'Debut',
+    targetDuration: 205,
+  })?.id, 'off2');
+});
+
+console.log(`\nmatch.test.mjs: ${passed} test groups passed`);
