@@ -55,7 +55,7 @@ flowchart TB
     UI["SolidJS Router & Views"]
     STORE["Solid Stores (player · artMode · lyrics)"]
     AUDIO["HTML5 Audio Engine"]
-    MV["OfficialMvPlayer (<video> + micro-sync)"]
+    MV["OfficialMvPlayer (HTML5 Video + micro-sync)"]
     HLS["AppleMotionArtwork (hls.js)"]
     BG["AppBackground (poster-derived ambient wash)"]
   end
@@ -63,9 +63,9 @@ flowchart TB
   subgraph Server["Server (Bun + Hono)"]
     API["API Routes (/api/*)"]
     CACHE[("TTLCache + AsyncResolver (SWR)")]
-    STREAM["/api/stream<br/>JioSaavn 320kbps ⇄ VISIONOS ATV → YTDL_PO"]
+    STREAM["/api/stream<br/>JioSaavn 320kbps + VISIONOS ATV + YTDL_PO"]
     MV_RESOLVE["Official MV Resolver<br/>/next OMV + YTM Videos Filter + getBasicInfo"]
-    VPROXY["/api/video/:id<br/>ytdl.download (≤2MB RFC 7233 Range)"]
+    VPROXY["/api/video/:id<br/>ytdl.download (2MB RFC 7233 Range)"]
     LYRICS["10+ Provider Lyrics Engine"]
     APPLE["Apple Music Charts, Banners & Motion"]
   end
