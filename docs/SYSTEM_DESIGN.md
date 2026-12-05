@@ -1,345 +1,231 @@
 # VYUNE — System Design
 
-How the site fetches everything: what runs where, what is cached, what is allowed to fail, and why.
-For detailed architectural blueprints, state machine diagrams, and stream pipeline specifications, see **[ARCHITECTURE.md](ARCHITECTURE.md)**.
+How VYUNE resolves, caches, renders, and streams audio, official music videos, lyrics, and artwork — what runs where, what is cached, and how failures degrade gracefully.
+For component-level sequence diagrams, see **[ARCHITECTURE.md](ARCHITECTURE.md)**.
 
 - [1. Principles](#1-principles)
-- [2. The shape of the system](#2-the-shape-of-the-system)
-- [3. First load: from URL to pixels](#3-first-load-from-url-to-pixels)
-- [4. The data layer](#4-the-data-layer)
-- [5. Playing a song](#5-playing-a-song-the-stream-cascade)
-- [6. Lyrics](#6-lyrics)
-- [7. Images, artwork and motion](#7-images-artwork-and-motion)
-- [8. Caching, in one table](#8-caching-in-one-table)
-- [9. Failure model](#9-failure-model)
-- [10. Design system](#10-design-system)
+- [2. System Topology](#2-system-topology)
+- [3. First Load: From URL to Pixels](#3-first-load-from-url-to-pixels)
+- [4. The Data Layer & Global Home Feed](#4-the-data-layer--global-home-feed)
+- [5. Audio & Official Music Video Pipelines](#5-audio--official-music-video-pipelines)
+- [6. Synced Lyrics Engine](#6-synced-lyrics-engine)
+- [7. Artwork, Motion & Ambient Wash](#7-artwork-motion--ambient-wash)
+- [8. Caching Matrix](#8-caching-matrix)
+- [9. Failure Model](#9-failure-model)
+- [10. Design System](#10-design-system)
 - [11. Testing](#11-testing)
 
 ---
 
 ## 1. Principles
 
-1. **Paint first, fetch second.** The first frame never waits for the network. The document carries its own skeleton; data fills in behind it.
-2. **One request per screen.** A page asks the server for everything it needs at once. The server does the fan-out.
-3. **Everything upstream can fail; nothing throws.** Every provider returns a value or `null`. Every wait has a budget. A slow source costs its own budget, never the page's.
-4. **Stale beats empty.** Caches serve stale data instantly and refresh behind it (stale-while-revalidate), on the server *and* in the browser.
-5. **A miss is recoverable; a wrong match is not.** Anything that identifies a *recording* (audio, lyrics) is judged by strict matchers. Showing nothing is better than showing a cover's words.
-6. **Names carry freshness.** A file that can be cached forever has its content hash in its name. Everything else is revalidated.
+1. **Paint first, fetch second.** `index.html` renders the shell skeleton immediately; data and media hydrate asynchronously.
+2. **One request per screen.** Pages issue one request (`/api/home`, `/api/album`, `/api/artist`, `/api/playlist`); the server fans out to upstreams with per-source timeouts.
+3. **Everything upstream can fail; nothing throws.** Every upstream call is timeout-bounded and returns a value or `null`.
+4. **Stale beats empty.** `AsyncResolver` serves stale snapshots immediately while refreshing in the background (SWR) on both server and browser.
+5. **A miss is recoverable; a wrong match is not.** Audio matching (`match.js`), lyrics verification (`verify.js`), and MV selection (`pickBestMusicVideo`) reject covers, live cuts, lyric videos, and spoofed channels rather than serving the wrong recording.
+6. **Audio starts immediately.** MV resolution and next-track prefetching never compete with the active track's audio startup.
 
 ---
 
-## 2. The shape of the system
+## 2. System Topology
 
 ```mermaid
 flowchart LR
-  subgraph Browser
-    HTML[index.html<br/>inline skeleton] --> APP[SolidJS app<br/>Router + Query]
-    APP <--> LS[(localStorage<br/>query snapshot)]
-    SW[Service worker<br/>shell + hashed assets]
+  subgraph Browser["Browser / PWA (SolidJS)"]
+    HTML["index.html<br/>inline skeleton"] --> APP["SolidJS App<br/>Router + TanStack Query"]
+    APP <--> LS[("localStorage<br/>query snapshot")]
+    SW["Service Worker<br/>shell + hashed assets"]
   end
 
-  subgraph Server["Bun + Hono (one process)"]
-    STATIC[static.js<br/>hashed = immutable]
-    API[/api/*/]
-    CACHE[(TTL+LRU caches<br/>SWR · in-flight dedupe<br/>data/cache/*.json)]
+  subgraph Server["Bun + Hono (single process)"]
+    STATIC["static.js<br/>brotli + immutable assets"]
+    API["/api/* Routes"]
+    CACHE[("TTLCache + AsyncResolver<br/>SWR + in-flight dedupe<br/>data/cache/*.json")]
     API <--> CACHE
   end
 
   APP -- "GET /, /assets/*" --> STATIC
   APP -- "fetch /api/*" --> API
 
-  API --> YT[YouTube Music<br/>InnerTube]
-  API --> SV[JioSaavn]
-  API --> ID[iTunes · Deezer · lrc.red<br/>identity]
-  API --> LY[Lyrics providers ×10]
-  API --> AP[Apple / Tidal<br/>artist + album art]
-  APP -- "/api/img · /api/media" --> PX[Allow-listed<br/>proxies]
-  PX --> CDN[(Image + audio CDNs)]
+  API --> YT["YouTube Music / InnerTube<br/>(yt.js + videoStream.js)"]
+  API --> SV["JioSaavn 320 kbps<br/>(saavn.js + feeds.js)"]
+  API --> ID["iTunes · Deezer · lrc.red<br/>(identify.js)"]
+  API --> LY["Lyrics Providers ×10+<br/>(server/lyrics/)"]
+  API --> AP["Apple Music Catalog & Pages<br/>(appleart.js)"]
+  APP -- "/api/img · /api/media · /api/video/:id" --> PX["Same-Origin Proxies<br/>(proxy.js · videoStream.js)"]
+  PX --> CDN[("Audio, Video & Image CDNs")]
 ```
 
-**Runtime:** one Bun process. Hono routes `/api/*`; everything else is the static build in `dist/`. Node works as a fallback (`dev:node`).
+**Runtime:** Single Bun process (`server/index.js`) with Hono routing `/api/*` and `static.js` serving `dist/`. Node 20+ works via `dev:node`.
 
-**Server modules**
+### Server Modules
 
 | File | Responsibility |
-|---|---|
-| `index.js` | Routes, API caching headers, warm start, boot |
-| `cache.js` | `TTLCache`, `AsyncResolver` (SWR + in-flight dedupe), `withTimeout`, snapshot persistence |
-| `static.js` | The built site: brotli twins, correct cache headers, SPA fallback |
-| `yt.js` | YouTube Music (InnerTube): search, charts, genres, playlists, radio, stream cascade |
-| `saavn.js` / `feeds.js` | JioSaavn: search, 320 kbps streams, playlists |
-| `search.js` | The search tab's pipeline (YouTube's own order, continuation paging) |
-| `match.js` | The recording-identity matcher (is *this* the same recording as *that*?) |
-| `identify.js` | Song identity: canonical names + ISRC from iTunes × Deezer × lrc.red |
-| `lyrics/` | The lyrics engine (see §6) |
-| `appleart.js` / `tidalmv.js` / `artistimages.js` | Artist banners, motion artwork, extra portraits |
-| `curated.js` / `globalcharts.js` | Home page rows and the region-free global top 20 |
-| `proxy.js` | Same-origin image and Range-capable audio proxies (host allow-lists) |
+| :--- | :--- |
+| `index.js` | HTTP routes, `/api/home` fan-out, `/api/stream` studio race, `/api/mv/resolve`, `/api/video/:id` |
+| `cache.js` | `TTLCache`, `AsyncResolver` (SWR + in-flight dedupe), `withTimeout`, disk snapshot persistence |
+| `static.js` | Brotli pre-compressed static asset serving, `ETag` / `immutable` headers, SPA fallback |
+| `yt.js` | InnerTube search/browse, `VISIONOS` fast studio audio, `YTMUSIC` `OMV` search, Official MV Resolver |
+| `videoStream.js` | `ytdl.getInfo` + `ytdl.download` `<= 2 MB` RFC 7233 video proxy & `YTDL_PO` audio backup |
+| `saavn.js` / `feeds.js` | JioSaavn search, strict `match.js` pairing, 320 kbps AAC streams, playlist feeds |
+| `match.js` | Strict recording-identity & duration/credit/version matcher |
+| `identify.js` | Canonical track identity & ISRC resolution across iTunes, Deezer, and lrc.red |
+| `lyrics/` | 10+ provider concurrent lyrics engine (`engine.js`, `verify.js`, `shape.js`, `parse/`, `providers/`) |
+| `appleart.js` | Apple Music Charts, New Releases (`apple_al:`), artist banners, and HLS motion artwork |
+| `curated.js` / `globalcharts.js` | Global Home shelves (regional clutter filtered) and worldwide top tracks |
+| `proxy.js` | Same-origin allow-listed image & Range-capable audio proxy |
 
 ---
 
-## 3. First load: from URL to pixels
+## 3. First Load: From URL to Pixels
 
-The old page was blank until JavaScript ran, a third-party font stylesheet had loaded and four cold API calls came back. The page now has no such dependency.
+1. `index.html` paints the app shell immediately (`< 120 KB` initial brotli JS payload verified by `boot.test.mjs`).
+2. `queryPersist.ts` hydrates cached `home`, `artist`, `album`, `playlist`, and `artwork` queries from `localStorage` (`<= 1.4 MB`, `<= 3 days`) with their original timestamps.
+3. Hashed assets (`/assets/*`) are served `Cache-Control: public, max-age=31536000, immutable` and cached by the service worker.
+
+---
+
+## 4. The Data Layer & Global Home Feed
+
+### 4.1 `GET /api/home` Fan-Out
 
 ```mermaid
-sequenceDiagram
-  participant B as Browser
-  participant S as Server
-  B->>S: GET /  (brotli, no-cache)
-  S-->>B: index.html (~1.3 KB br, inline skeleton CSS)
-  Note over B: FIRST PAINT — app-shaped skeleton, no blocking requests
-  par in parallel
-    B->>S: app-<hash>.css (non-blocking, media=print → all)
-    B->>S: main-<hash>.js + 17 modulepreload chunks
-    B->>S: InterVariable.woff2 (preload, font-display: swap)
+flowchart TB
+  R["GET /api/home (home:v3)"] --> H{"homeCache (SWR)"}
+  H -- "fresh / stale" --> OUT["Respond JSON"]
+  H -- "miss" --> FAN
+  subgraph FAN["Parallel fan-out (each ≤ 4s, isolated failures)"]
+    AS["Apple Chart Songs (US)"]:::p
+    AA["Apple New Albums (apple_al:)"]:::p
+    YA["YT New Release Albums"]:::p
+    GL["Global Top Tracks"]:::p
+    CU["Curated Global Rows (curated:v2)"]:::p
+    AP["Apple Curated Playlists"]:::p
   end
-  Note over B: styles + entry ready (bounded wait ≤ 2.5 s)
-  B->>B: restore query snapshot from localStorage
-  B->>B: render app → skeleton fades out
-  B->>S: GET /api/home (ONE request)
-  S-->>B: charts + global + genres + curated
+  FAN --> ASM["Deduplicate & Assemble"] --> OUT
+  classDef p fill:#141418,stroke:#444,color:#eee
 ```
 
-What makes it fast:
+- `curated.js` (`curated:v2`) builds **Global Hits**, **Mood & Moments**, and **Workout, Focus & Late Nights**, filtering out regional titles so the Home feed stays globally focused.
+- Album routes support both YouTube Music `MPREb_...` IDs and Apple Music `apple_al:<id>` albums (`appleAlbumPage` in `appleart.js`).
 
-| Before | Now |
-|---|---|
-| 2 render-blocking Google Fonts stylesheets in `<head>` | None. The Indic faces load lazily when lyrics first open (`lib/fonts.ts`). |
-| SF Pro fonts, `font-display: block` (invisible text for up to 3 s) | System San Francisco on Apple devices; self-hosted Inter Variable (48 KB) elsewhere; `swap`. |
-| Empty `#root` until JS ran | Inline skeleton in the HTML, removed after the app's first frame. |
-| Home hero rendered *nothing* until data arrived, on a pure-`#000` page | Hero-shaped skeleton, normal app background. |
-| `main.js` / `index.css` had no hash but were served `immutable` for a year | Every entry file is content-hashed; only hashed files are `immutable`. |
-| 4 separate home requests, each behind its own cold upstream | `GET /api/home` — one request, parallel fan-out, each part bounded to 4 s. |
-| Server loaded a snapshot of up to 40 MB **before** listening; saving blocked the event loop | Listens immediately; one file per cache, 6 MB cap each, saved off the hot path. |
-| Service worker: network-first for the page | Stale-while-revalidate shell; cache-first hashed assets; per-build cache name. |
+### 4.2 Search
 
-**Budget (enforced by `tests/boot.test.mjs`):** no third-party stylesheet in the document; the only stylesheet link is non-blocking; every referenced asset is hashed; **initial payload < 140 KB brotli** (currently ≈ 95 KB).
-
-**Stale chunk recovery.** A deploy deletes old chunk files; a tab opened before it fails to load a lazy page. `main.tsx` catches that failure and reloads once.
+- YouTube Music filtered search preserving YouTube's ordering with continuation paging (`server/search.js`).
+- `SearchPage.tsx` renders as a transparent liquid-glass sheet (`bg-black/50 backdrop-blur-[32px] backdrop-saturate-[2]`) with a glass `SearchBar` clear control.
 
 ---
 
-## 4. The data layer
+## 5. Audio & Official Music Video Pipelines
 
-### 4.1 Server: `AsyncResolver`
-
-Every cached read goes through one primitive:
-
-```
-resolve(key, fetcher, ttlFor?)
-  fresh hit        → return it
-  stale hit        → return it NOW, refresh in the background
-  miss             → run fetcher; concurrent callers for the same key share ONE promise
-  fetcher → null   → remembered briefly (negative TTL), so an outage is not a long sentence
-```
-
-Upstream providers are hit **at most once per key per TTL**, however many people ask.
-
-### 4.2 `GET /api/home`
+### 5.1 Studio Audio Cascade (`GET /api/stream`)
 
 ```mermaid
 flowchart TB
-  R[GET /api/home] --> H{homeCache}
-  H -- fresh/stale --> OUT[respond]
-  H -- miss --> FAN
-  subgraph FAN["parallel, each ≤ 4 s, each may fail alone"]
-    C[YT charts]:::p
-    G[Global top 20<br/>iTunes RSS → YT tracks]:::p
-    N[YT genres]:::p
-    U[Curated rows<br/>YT mood/genre pages]:::p
+  REQ["GET /api/stream?id=&title=&artist=&album=&duration="] --> RACE
+  subgraph RACE["Parallel Studio Race (0ms wait)"]
+    SV["JioSaavn 320 kbps AAC<br/>(strict match.js verification)"]
+    YT_FAST["YouTube VISIONOS /player<br/>(with cached visitorData)"]
   end
-  FAN --> ASM[assemble] --> OUT
-  classDef p fill:#1a1a1f,stroke:#555,color:#eee
+  SV -- "valid studio match" --> OK["Return { url, proxy, source }"]
+  YT_FAST -- "!isVideoCut (- Topic / ATV)" --> OK
+  YT_FAST -- "isVideoCut (OMV/MV)" --> WAIT["Reject MV cut; wait for studio"]
+  RACE -- "both miss" --> STUDIO["yt.searchSongs (ATV studio)<br/>→ resolveDistubeAudioStream (YTDL_PO)"]
+  STUDIO --> OK
 ```
 
-Nothing-at-all is a *miss* (not cached, retried in 8 s). Anything partial is a real answer.
+- **Zero-delay startup:** JioSaavn and `VISIONOS` race in parallel. `resolveFastAudio` inspects `data.videoDetails` from the same `/player` response (`0 ms` extra overhead) and sets `isVideoCut = true` if the stream is a non-`Topic` MV/VEVO upload, preventing MV intros/outros from breaking lyrics sync.
+- **No dead fallbacks:** Removed dead `ANDROID_VR` (`LOGIN_REQUIRED`) and `yt-dlp` audio paths; `YTDL_PO` (`resolveDistubeAudioStream`) serves as the authenticated/PO-token backup.
+- **Client contention guard (`player.ts` + `FullScreenPlayer.tsx`):** Next-track prefetching triggers on the `audio` `playing` event, and `OfficialMvPlayer` mounts only when `settled() && !playerStore.loading`.
 
-### 4.3 Browser: TanStack Query + snapshot
+### 5.2 Official Music Video Resolution (`GET /api/mv/resolve`)
 
-`queryPersist.ts` stores a whitelist of query keys (`home`, `artist`, `album`, `playlist`, search groups, artwork) in `localStorage` (≤ 1.4 MB, ≤ 3 days). On the next visit they are put back **with their original age**, so a repeat visit paints from the snapshot and revalidates behind the screen. `HomePage` also seeds the `['charts']` / `['genres']` keys, so opening Browse next is instant. Hovering a link warms its route chunk *and* its first query (`pageRegistry.tsx`).
+1. **Tier 0 (`/next` counterpart):** Queries `YTMUSIC /next` with `songVideoId` in parallel and reads `playlistPanelVideoWrapperRenderer -> counterpart -> counterpartRenderer -> playlistPanelVideoRenderer` (`MUSIC_VIDEO_TYPE_OMV`).
+2. **Tier 1 (`YTMUSIC` Videos filter):** Queries `YTMUSIC /search` with `params: EgWKAQIQAWoKEAMQBBAJEAoQBQ%3D%3D`, extracting `musicVideoType` (`MUSIC_VIDEO_TYPE_OMV` vs `MUSIC_VIDEO_TYPE_UGC`) and dropping `UGC` fan uploads.
+3. **Tier 2 (Official YouTube search + `getBasicInfo` verification):** Queries official MV terms and verifies the top 5 candidates in parallel via `yt.getBasicInfo`:
+   - `isOfficialChannel()` accepts Official Artist Channels (`is_verified_artist`), exact `<artist>vevo` / `<artist>atvevo` / `<artist>onvevo`, and major labels (`T-Series`, `Sony Music`, `YRF`, `Zee Music`, `Atlantic`, `Interscope`, etc.), blocking `- Topic`, fan, lyrics, and spoofed VEVO channels.
+   - `BANNED_RE` rejects `Live`, `Lyric`, `Audio`, `Montage`, `Recap`, `Highlights`, `BTS`, `Cover`, `Remix`, `Teaser`, `Trailer`, `Sped Up`, `Slowed`, etc.
+   - `sequelNumbers()` compares song titles only (stripping artist names and ignoring album sequel numbers).
+   - Verified candidates are ranked by authority, exactness, and `log10(view_count) * 15`.
+   - Browser caches valid hits for `24h` (`mv-resolve-v9`) and `null` misses for `30s` (`5 min` server-side).
 
-### 4.4 Search
+### 5.3 Video Streaming Proxy (`GET /api/video/:id`)
 
-YouTube Music's own filtered search, in YouTube's own order, paged by its continuation token. **Nothing re-ranks it.** Typeahead = `get_search_suggestions` + an unfiltered search for live rows.
+- `proxyVideoStream()` in `server/videoStream.js` resolves up to `1080p` H.264 MP4 via `ytdl.getInfo()` (avoiding AV1) and streams via `ytdl.download(cached.info, { format, range })` with `Readable.toWeb()`.
+- Every upstream `Range` request is clamped to `<= 2 MB` (`actualEnd = min(total - 1, start + 2MB - 1)`) so Chrome open-ended `Range: bytes=0-` requests never stall, and `AbortSignal` destroys abandoned streams immediately.
+- `OfficialMvPlayer.tsx` syncs video to `audio.currentTime` via `playbackRate` (`0.97–1.03` for `0.2–1.2s` drift, hard-seeking only on `forceSeek` or `> 1.2s` drift with a `2.5s` cooldown) and recovers once on error with `?refresh=1`.
 
 ---
 
-## 5. Playing a song: the stream cascade
+## 6. Synced Lyrics Engine
 
-`GET /api/stream?id=&title=&artist=` resolves a playable URL:
+`server/lyrics/` races 10+ providers concurrently (*AMLL, lrc.red, BiniLyrics, BetterLyrics, SimpMusic, NetEase, KuGou, Unison, LRCLIB, YouTube Music*):
 
-```mermaid
-flowchart TB
-  A[Selected YouTube Music recording] --> B{InnerTube clients<br/>WEB → ANDROID → IOS → TVHTML5 → MWEB}
-  B -- URL --> OK[respond {url, source, mime, bitrate}]
-  B -- refused / bot check --> C[yt-dlp fallback]
-  C -- URL --> OK
-  C -- fail --> D[Official Songs shelf:<br/>strict match.js ranking]
-  D -- match --> B
-  D -- none --> E[JioSaavn strict match<br/>→ 320 kbps if the catalogue has it]
-  E --> OK
-  E -- none --> NONE[404]
-```
-
-- Candidate rows are judged by `match.js`: the title proper must agree; **version words** (remix, live, acoustic…) must agree in *both* directions; a shared artist is required when both sides name one; a runtime far from the target rules a row out.
-- Audio is played through the **same-origin Range proxy** (`/api/media`) so seeking, Web Audio analysis and strict browsers work. Hosts are allow-listed.
-- Stream URLs are signed and short-lived: they are **never persisted**.
+- **Strict Tier Priority:** `word-synced > line-synced > estimated`. Line-synced results return immediately with `upgrading: true` while word-synced sheets continue hunting in the background.
+- **Unified HD Display:** `AmLyricsView.tsx`, `AmLyrics.ts` (Shadow DOM), `LyricsPanel.tsx`, and `lyrics.css` enforce `750` weight `'MC SF Pro Display'` / `'Inter Variable'` with `0.55` inactive opacity across every provider, plus a `-10s` to `+10s` timing offset scroller.
 
 ---
 
-## 6. Lyrics
+## 7. Artwork, Motion & Ambient Wash
 
-`server/lyrics/` — rewritten as small modules with one job each.
-
-```
-lyrics/
-  index.js            routes + persisted caches
-  engine.js           the lookup: identify → race → pick → upgrade → repair
-  model.js            sheet/line shapes, tiers, the one scoring function
-  text.js             title/artist cleaning, ISRC
-  verify.js           "is this the recording that is playing?"
-  io.js               per-lookup fetcher with request de-duplication
-  shape.js            long-row splitting, adlib brackets, Indic grapheme integrity
-  parse/              ttml · lrc (+enhanced) · karaoke (KRC/YRC/QRC) · envelope
-  providers/          one file per source + the registry
-```
-
-### 6.1 One lookup
-
-```mermaid
-flowchart TB
-  P[params: title, artist, album, duration, videoId, isrc] --> CL[1 CLEAN<br/>strip credits + packaging,<br/>keep remix/live/acoustic]
-  CL --> WM{weak identity?<br/>no artist/album}
-  WM -- yes --> META[YouTube watch record<br/>≤ 1.2 s]
-  WM -- no --> ID
-  META --> ID[2 IDENTIFY — BiniLyrics names the recording → ISRC<br/>≤ 1.8 s, remembered per song]
-  ID --> RACE
-  CL --> RACE[3 RACE — all 10 providers start at once<br/>each ≤ 7.5 s]
-  RACE --> PICK{4 PICK progressively}
-  PICK -- "word-synced, nobody better pending (or 0.7 s)" --> W[answer: word-synced]
-  PICK -- "line-synced after 0.9 s" --> L[answer NOW with upgrading:true]
-  L --> UP[5 UPGRADE in background:<br/>keep hunting for word timing,<br/>write better sheet to cache]
-  PICK -- nothing --> REP[6 REPAIR: canonical names from identity engine,<br/>re-ask timing families]
-  REP -- nothing --> EST[words only + ESTIMATED timing,<br/>labelled, cached 10 min]
-```
-
-The client polls while `upgrading` is true and swaps the better sheet in.
-
-### 6.2 Providers (priority order)
-
-| # | Provider | What it is | Keyed on |
-|---|---|---|---|
-| 1 | **AMLL** | Community, hand-checked word-by-word TTML with timed adlibs (GitHub raw) | Apple Music id, NetEase id |
-| 2 | **lrc.red** | Apple timings (`song.json` / `.ttml`) | ISRC; else name search judged by the strict matcher |
-| 3 | **BiniLyrics** | Apple timings; its search *reports* the ISRC | ISRC; else name |
-| 4 | **NetEase** | YRC word timing, else LRC | search, judged by matcher |
-| 5 | **KuGou** | KRC word timing, else LRC | **recording first** (hash within ±8 s of the playing length), then name |
-| 6 | **Better Lyrics** | Apple-style TTML | title/artist/album/duration |
-| 7 | **Better Lyrics QQ** | QQ karaoke timing | same; QQ's own title/artist is checked |
-| 8 | **Unison** | Community uploads (TTML / LRC) | name |
-| 9 | **LRCLIB** | Open DB, line sync | exact → structured → loose search, matcher-guarded |
-| 10 | **Better Lyrics KuGou** | Whole lines | name |
-| — | *Fallback* | LRCLIB plain → YouTube Music → lyrics.ovh, **estimated** timing | only when nothing timed exists |
-
-Provider contracts follow modern time-synced lyrics protocols (`LrcRed`, `BiniLyrics`, `BetterLyrics`, `KuGou`, `Unison`, `LyricsRepository`); parsers and endpoints are implemented in pure JS.
-
-### 6.3 Ranking
-
-**Tier always beats provider:** `word-synced > line-synced > estimated words`. Inside a tier: more of the song timed, timed adlibs present, finer word timing → higher. Provider reputation is the *tie-break only*; machine-timed sheets (`byModel`) lose 60 points inside their tier.
-
-### 6.4 Matching rules
-
-- Titles are cleaned of **credits and packaging only** — `(feat. X)`, `(Official Video)`, `(From "Movie")`, remaster stamps. **`Remix`, `Acoustic`, `Live`, `Sped Up`, `Instrumental` stay**: stripping them turns a search for one recording into a search for another.
-- Every free-text hit passes `isThisSong` (title proper, version words, shared artist, duration) or the stricter `bestHit` (lrc.red search).
-- A same-title cover can share a runtime to the second, so **duration alone never validates a sheet**.
-
-### 6.5 Presentation (`shape.js`)
-
-Rows over ~46 characters are cut at word boundaries with timing kept; timed background vocals are bracketed `(ooh)`; Indic marks (matras, viramas) are re-joined to their letters, and akshara-segmented lines are re-spaced from the plain text, so no vowel sign floats away.
-
-### 6.6 Wire format (unchanged — the client's contract)
-
-```jsonc
-{ "status": "ok",
-  "primary":   { "source": "lrc.red", "isWordSynced": true, "isSynced": true, "estimated": false,
-                 "lines": [ … ], "songwriters": "…", "isrc": "…" },
-  "alternates":[ { "source": "LRCLIB", "tier": "line" } ],
-  "upgrading": true }            // a better sheet may arrive; poll again
-// nothing found: { "status": "none", "alternates": [], "negative": true }
-```
-
-`?source=<provider>` returns that provider's sheet (from the kept set, else a live attempt with raw → canonical names). `?refresh=1` bypasses the cache.
+- **Images (`/api/img`):** Same-origin allow-listed image proxy with 7-day cache for canvas color extraction.
+- **Artist Banners & Album Motion (`appleart.js`):** Public Apple Music artist hero banners, transparent logos, and HLS motion clips (`hls.js`) without cookies or API keys.
+- **Ambient Backdrop (`AppBackground.tsx`):** Single-layer poster-derived ambient tinting (`--amb1` / `--amb2`), with clean square artwork corners (`0px` on Home cards/posters) and zero overlapping blur layers.
 
 ---
 
-## 7. Images, artwork and motion
+## 8. Caching Matrix
 
-- **Images** go through `/api/img` (allow-listed hosts, 7-day cache) so canvas work (colour extraction, the frosted backdrops) is same-origin.
-- **Artist banner:** Apple's own photograph + typeset title logo + motion clip (`appleart.js`), via three public requests; the YouTube header stays underneath if Apple has nothing. A name search is only accepted when it returns the right artist.
-- **Album motion** for the full-screen player: Apple, with Tidal ahead of it when `TIDAL_ACCESS_TOKEN` is set.
-- **Extra portraits** for the artist slideshow: Deezer, then JioSaavn, each verified by name.
-- **Colour:** the page and glass panes are tinted from the playing artwork (`--amb1/--amb2`).
-
----
-
-## 8. Caching, in one table
-
-| Layer | What | Freshness |
-|---|---|---|
+| Layer | Target | Freshness / TTL |
+| :--- | :--- | :--- |
 | Browser HTTP | `/assets/<hash>.*`, fonts | `immutable`, 1 year |
 | Browser HTTP | `index.html`, `sw.js`, manifest | `no-cache` (revalidate) |
-| Browser HTTP | `/api/*` | revalidated every request (`ETag`) on listed routes |
-| Service worker | Page shell | stale-while-revalidate; cache name = build id |
-| Service worker | `/assets/*` | cache-first (hashed ⇒ always correct) |
-| Browser app | TanStack Query + `localStorage` snapshot | per-query `staleTime`; restored with original age |
-| Server | `home`, charts, genres, playlists, artists, albums, tracks | TTL + stale-while-revalidate, in-flight dedupe |
-| Server | lyrics answers | 7 d; upgrading 12 s; plain 75 s; estimated 10 min; miss 30 s |
-| Server | lyric sheet book (per song, top 5 sheets) | 7 d |
-| Server | `data/cache/<name>.json` | restored in the background after listening; ≤ 6 MB each |
-| Server | stream URLs | short-lived, **never persisted** |
+| Browser App | TanStack Query + `localStorage` | Per-query `staleTime`; `mv-resolve-v9` (`24h` hit / `30s` miss) |
+| Server | `home:v3`, `curated:v2`, charts, albums, artists | `AsyncResolver` SWR (`10m–6h`) + `data/cache/*.json` |
+| Server | `mvResolveCache` | `6h` valid MV / `5m` negative TTL |
+| Server | `videoFormatCache` | `4h` `ytdl.getInfo` session entry (in-memory only) |
+| Server | Lyrics cache | `7d` synced; `12s` upgrading; `10m` estimated; `30s` miss |
+| Server | Audio stream URLs | Short-lived, **never persisted to disk** |
 
 ---
 
-## 9. Failure model
+## 9. Failure Model
 
-| Failure | What happens |
-|---|---|
-| Upstream slow | Bounded by its own timeout; the page gets the other parts |
-| Upstream down | Provider returns `null`; the cascade/race moves on; misses cached ≤ 30 s |
-| YouTube refuses the server IP | Stream cascade falls to yt-dlp, then to JioSaavn |
-| No timed lyrics anywhere | Words with an *estimated* timing, labelled |
-| Stylesheet stalls | App renders after ≤ 2.5 s regardless |
-| Stale chunk after deploy | One automatic reload |
-| Snapshot file unreadable | That cache starts empty; nothing else is affected |
-| Unknown `/api/*` | `404` JSON (never the HTML shell) |
+| Failure | Behavior |
+| :--- | :--- |
+| JioSaavn miss or slow | `VISIONOS` studio/`ATV` stream answers in parallel (`~300–500ms`) |
+| `VISIONOS` returns MV cut (`isVideoCut`) | Rejected in race; falls back to JioSaavn or `yt.searchSongs` studio `ATV` track |
+| `VISIONOS` blocked / `LOGIN_REQUIRED` | Cascades to `YTDL_PO` (`resolveDistubeAudioStream`) |
+| Video stream transient error | `OfficialMvPlayer` retries once with `?refresh=1` restoring `audio.currentTime`; otherwise hides video cleanly behind album art |
+| No official MV found | Returns `{ videoId: null, available: false }`; player stays cleanly on Art/Motion mode |
+| Unknown `/api/*` route | Returns JSON `404` (never HTML shell) |
 
 ---
 
-## 10. Design system
+## 10. Design System
 
-One file owns shapes and controls: `web/src/styles/system.css`.
-
-- **Radii scale** — `--r-xs 6 · sm 10 · md 14 · lg 20 · xl 28`, mapped into Tailwind (`rounded-md`, `rounded-surface`, …). Components pick a step; none invents a number.
-- **Squircles** — `corner-shape: squircle` is applied to **every element and pseudo-element**; circles and capsules are the named exceptions (`round`). Because `corner-shape` is *not inherited*, the old per-class patches left parent, image, scrim and rim with different corner geometries — the slivers at corners. One universal rule removes that class of bug. Browsers without `corner-shape` (Safari, Firefox today) fall back to ordinary rounded corners of the same radius.
-- **Surfaces** — dark frosted glass tinted by the artwork, with a single hairline rim drawn as an inset shadow on the *same box* (no separate masked ring).
-- **Buttons** — `.vy-btn` + `--primary` (key colour) / `--glass` / `--tint` / `--plain` / `--icon`, sizes `--sm` `--lg`, shape `--pill`. One press (scale + dim), one focus ring.
-- **Type** — San Francisco on Apple devices, Inter Variable elsewhere.
-- **Palette** — near-black `#09090b`, key colour `#fa2d4f`.
+- **Core styles:** `web/src/styles/system.css`, `tokens.css`, `glass.css`, `lyrics.css`.
+- **Layout:** Tight `2px` gaps and `6px` pane radii across Sidebar, Main Page, and Side Panel.
+- **Sidebar:** Slim `h-9 rounded-[6px]` borderless nav items with subtle translucent hover/active fills (`bg-white/[0.06]` / `bg-white/[0.11]`).
+- **Search:** Transparent liquid-glass overlay (`bg-black/50 backdrop-blur-[32px] backdrop-saturate-[2]`) matching the Command Palette, with a glass `X` clear button.
+- **Typography:** `'MC SF Pro Display'` / `'Inter Variable'` across UI and lyrics.
 
 ---
 
 ## 11. Testing
 
 ```bash
-bun run build      # typecheck + production build
-bun run test       # unit + contract tests (no network, no browser)
-bun run test:e2e   # Playwright against real upstreams (needs a browser + network)
+bun run build      # TypeScript check + production bundle into dist/
+bun run test       # Unit & contract suites (no browser required)
+bun run test:e2e   # Playwright smoke suite against live server
 ```
 
-| Suite | Covers |
-|---|---|
-| `match.test.mjs` | Recording matcher |
-| `search.test.mjs`, `browse-kind.test.mjs` | Search parsing, browse routing |
-| `lyrics.test.mjs` | Every parser, cleaning rules, scoring, Indic integrity, and the engine end-to-end with a mocked network (word beats line, upgrade hunt) |
-| `boot.test.mjs` | The first-load contract (§3) and cache headers |
+| Suite | Coverage |
+| :--- | :--- |
+| `tests/match.test.mjs` | Recording identity, version/twin refusals, duration bounds, scripts/romaji, and `pickBestMusicVideo` official MV rules |
+| `tests/search.test.mjs` | YouTube Music search parser, filter normalization, and continuation tokens |
+| `tests/browse-kind.test.mjs` | Artist, album, and playlist route classification |
+| `tests/lyrics.test.mjs` | TTML/LRC/karaoke parsers, Indic grapheme integrity, scoring, and background upgrade hunt |
+| `tests/boot.test.mjs` | Initial bundle size budget (`<= 115 KB` brotli) and cache headers |
+| `tests/e2e.mjs` | Live server boot, Home feed population, Search route, and zero `pageerror`s |
