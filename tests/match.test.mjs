@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   best, ranked, score, queries, searchableTitle, parseTitle, romajiOf, sharesArtist,
   hasConflictingAlbums, uniquelyMostCreditedCloseMatch, isSevereMismatch, secondsOf,
-  bestOfficialAudioForVideo, withinSeconds,
+  bestOfficialAudioForVideo, withinSeconds, toMatchCandidate, areSequelClash,
 } from '../server/match.js';
 import { pickBestMusicVideo } from '../server/yt.js';
 
@@ -125,6 +125,260 @@ test('official MV picker filters spoofed channels, montage/lyrics & album sequel
     album: 'Debut',
     targetDuration: 205,
   })?.id, 'off2');
+});
+
+test('Stage 1 regressions: "with" in titles, remaster years, explicit tags, toMatchCandidate', () => {
+  // "With" inside a song title must not be stripped as a feat. credit
+  assert.equal(parseTitle('With You', 'Artist A').core, 'withyou');
+  assert.equal(parseTitle('Die With A Smile', 'Lady Gaga, Bruno Mars').core, 'diewithasmile');
+  assert.ok(score(T('Die With A Smile', 'Lady Gaga', 251), T('Die With A Smile', 'Lady Gaga', 251)) != null);
+  assert.equal(score(T('Die', 'Lady Gaga', 251), T('Die With A Smile', 'Lady Gaga', 251)), null);
+
+  // 4-digit remaster years and standalone "I" are not sequel clashes
+  assert.equal(areSequelClash('Song (2024 Remaster)', 'Song'), false);
+  assert.equal(areSequelClash('I Want It That Way', 'Want It That Way'), false);
+  assert.equal(areSequelClash('Awarapan 2', 'Awarapan'), true);
+  assert.equal(areSequelClash('Part II', 'Part 2'), false);
+  assert.equal(areSequelClash('Part II', 'Part 3'), true);
+
+  // Explicit/clean tag inference & tie-breaking
+  assert.equal(score(T('WAP (Clean)', 'Cardi B', 187), T('WAP', 'Cardi B', 187, null, true)), null);
+  assert.ok(score(T('WAP (Explicit)', 'Cardi B', 187), T('WAP', 'Cardi B', 187, null, true)) != null);
+  const cleanCand = T('Song', 'Artist', 200, null, false);
+  const expCand = T('Song', 'Artist', 200, null, true);
+  assert.equal(ranked([cleanCand, expCand], T('Song', 'Artist', 200, null, null))[0], expCand);
+
+  // toMatchCandidate normalizes YT/Saavn track shapes and treats duration=0 as null
+  const mapped = toMatchCandidate({ title: 'Track', artists: ['A', 'B'], duration: 0, explicit: true });
+  assert.equal(mapped.artist, 'A, B');
+  assert.equal(mapped.durationSec, null);
+  assert.equal(mapped.isExplicit, true);
+});
+
+test('Stage 4 regressions: MV picker rejects multi-keyword banned titles, teasers & AI/nightcore', () => {
+  const v = (id, title, author, dur = 210, isArtist = false) => ({
+    id,
+    title: { text: title },
+    author: { name: author, is_verified_artist: isArtist },
+    duration: { seconds: dur },
+  });
+
+  // Song title contains "Live", video title also has "Lyric Video" -> must still be rejected
+  const lyricTrap = v('bad_lyric', "Live While We're Young (Official Lyric Video)", 'OneDirectionVEVO', 200);
+  const officialLiveTitle = v('ok_mv', "Live While We're Young (Official Video)", 'OneDirectionVEVO', 200);
+  assert.equal(
+    pickBestMusicVideo([lyricTrap, officialLiveTitle], {
+      cleanTitle: "Live While We're Young",
+      cleanArtist: 'One Direction',
+      targetDuration: 200,
+    })?.id,
+    'ok_mv',
+  );
+
+  // Short teaser (<90s / <35% duration) rejected; 2-min official Bollywood MV cut for a 340s song accepted
+  const teaser = v('bad_teaser', 'Song (Official Music Video)', 'ArtistAVEVO', 65);
+  assert.equal(
+    pickBestMusicVideo([teaser], {
+      cleanTitle: 'Song',
+      cleanArtist: 'Artist A',
+      targetDuration: 200,
+    }),
+    null,
+  );
+  const teriOreCut = v(
+    'UxtkAJvkdfE',
+    'Teri Ore (8K Video) | Singh Is Kinng | Pritam | Rahat Fateh Ali Khan | Shreya Ghoshal',
+    'Times Music',
+    132,
+    true,
+  );
+  assert.equal(
+    pickBestMusicVideo([teriOreCut], {
+      cleanTitle: 'Teri Ore',
+      cleanArtist: 'Rahat Fateh Ali Khan, Shreya Ghoshal',
+      album: 'Singh Is Kinng',
+      targetDuration: 340,
+    })?.id,
+    'UxtkAJvkdfE',
+  );
+
+  // Verified artist channel with artist name in channel
+  const verifiedArtistMv = v('ok_oac', 'Track Name (Official Video)', 'Artist A Music Official', 205, true);
+  assert.equal(
+    pickBestMusicVideo([verifiedArtistMv], {
+      cleanTitle: 'Track Name',
+      cleanArtist: 'Artist A',
+      targetDuration: 200,
+    })?.id,
+    'ok_oac',
+  );
+
+  // Film sequel in "(from "Deadpool 2" ...)" must not trigger sequel clash, and accented artist names match
+  const ashesOmv = {
+    id: 'CX11yw6YL1w',
+    title: 'Ashes (from "Deadpool 2" Motion Picture Soundtrack)',
+    channel: 'Céline Dion',
+    artists: ['Céline Dion'],
+    duration: 234,
+    _ytMusicOmv: true,
+  };
+  const ashesAsl = v('ZFLhIWf3CTQ', 'Céline Dion - Ashes (ASL Video)', 'CelineDionVEVO', 210);
+  assert.equal(
+    pickBestMusicVideo([ashesAsl, ashesOmv], {
+      cleanTitle: 'Ashes',
+      cleanArtist: 'Celine Dion',
+      album: 'Deadpool 2',
+      targetDuration: 200,
+    })?.id,
+    'CX11yw6YL1w',
+  );
+
+  // Official Bollywood film studio channel (Vishesh Films) recognized
+  const aadatMv = v('e5LShHAE03A', 'Aadat (Juda Hoke Bhi) | Atif Aslam | Kunal Khemu | Kalyug', 'Vishesh Films', 291, true);
+  assert.equal(
+    pickBestMusicVideo([aadatMv], {
+      cleanTitle: 'Aadat',
+      cleanArtist: 'Atif Aslam',
+      targetDuration: 260,
+    })?.id,
+    'e5LShHAE03A',
+  );
+
+  // Any verified studio/label channel not in a hardcoded list still wins when title/artist/duration match & no banned keywords
+  const unknownStudioMv = v('indie_mv', 'Midnight City | M83', 'Indie Film House', 240, true);
+  const indieLyric = v('indie_lyr', 'Midnight City (Lyrics)', 'Indie Film House', 240, true);
+  assert.equal(
+    pickBestMusicVideo([indieLyric, unknownStudioMv], {
+      cleanTitle: 'Midnight City',
+      cleanArtist: 'M83',
+      targetDuration: 240,
+    })?.id,
+    'indie_mv',
+  );
+
+  // Contractions ("I'm", "Don't", "Can't") must tokenize identically after searchableTitle()
+  const khaledOmv = {
+    id: 'weeI1G46q0o',
+    title: "I'm The One (feat. Justin Bieber, Quavo, Chance the Rapper & Lil Wayne)",
+    channel: 'DJ Khaled',
+    artists: ['DJ Khaled'],
+    duration: 322,
+    _ytMusicOmv: true,
+  };
+  assert.equal(
+    pickBestMusicVideo([khaledOmv], {
+      cleanTitle: 'im the one',
+      cleanArtist: 'DJ Khaled',
+      targetDuration: 288,
+    })?.id,
+    'weeI1G46q0o',
+  );
+
+  // Pipe-delimited title: song title must match the primary title segment, not a movie name after `|`
+  const wrongMovieFire = v(
+    'K7o5Q2gBNF8',
+    'Lucky Kabootar - Video Song | Daag The Fire | Sukhwinder Singh | Rajesh Roshan',
+    'T-Series Bollywood Classics',
+    240,
+    true,
+  );
+  const rightFire = v(
+    '8rn8C6A3QQE',
+    'Fire - Video Song | Rajesh Roshan | Kites | Hrithik Roshan',
+    'T-Series Bollywood Classics',
+    219,
+    true,
+  );
+  assert.equal(
+    pickBestMusicVideo([wrongMovieFire, rightFire], {
+      cleanTitle: 'Fire',
+      cleanArtist: 'Rajesh Roshan',
+      album: 'Kites',
+      targetDuration: 266,
+    })?.id,
+    '8rn8C6A3QQE',
+  );
+
+  // Pipe-delimited album sequel (`| Awarapan 2 |`) must not trigger sequel clash, and "Vocals Only" is rejected
+  const vocalsOnly = v('kI1WSZppu4w', 'Yeh Awarapan (Vocals Only)', 'Sony Music India', 299, true);
+  const yehAwarapanMv = v(
+    'i1xi1n-Sgp8',
+    'Yeh Awarapan - Amaal Mallik Version | Awarapan 2 | Emraan Hashmi | Rashmi Virag',
+    'Sony Music India and Vishesh Films',
+    234,
+    true,
+  );
+  assert.equal(
+    pickBestMusicVideo([vocalsOnly, yehAwarapanMv], {
+      cleanTitle: 'Yeh Awarapan',
+      cleanArtist: 'Amaal Mallik',
+      album: 'Awarapan 2 (Original Motion Picture Soundtrack)',
+      targetDuration: 299,
+    })?.id,
+    'i1xi1n-Sgp8',
+  );
+
+  // Official Video - Live from Tour on artist's channel is allowed as a fallback when no studio MV exists,
+  // while any studio MV still outranks it.
+  const siaLiveOfficial = v(
+    'YaEG2aWJnZ8',
+    'Sia - Unstoppable (Official Video - Live from the Nostalgic For The Present Tour)',
+    'Sia',
+    227,
+    true,
+  );
+  assert.equal(
+    pickBestMusicVideo([siaLiveOfficial], {
+      cleanTitle: 'Unstoppable',
+      cleanArtist: 'Sia',
+      targetDuration: 218,
+    })?.id,
+    'YaEG2aWJnZ8',
+  );
+  const studioMv = v('studio1', 'Sia - Unstoppable (Official Music Video)', 'Sia', 218, true);
+  assert.equal(
+    pickBestMusicVideo([siaLiveOfficial, studioMv], {
+      cleanTitle: 'Unstoppable',
+      cleanArtist: 'Sia',
+      targetDuration: 218,
+    })?.id,
+    'studio1',
+  );
+
+  // Generic third-party verified channel's "Official Video - Live" must still be rejected
+  const thirdPartyLive = v(
+    'bad_live',
+    'Sia - Unstoppable (Official Video - Live from Festival)',
+    'Random Festival Channel',
+    227,
+    true,
+  );
+  assert.equal(
+    pickBestMusicVideo([thirdPartyLive], {
+      cleanTitle: 'Unstoppable',
+      cleanArtist: 'Sia',
+      targetDuration: 218,
+    }),
+    null,
+  );
+
+  // YTM OMV on a channel whose name happens to contain a word in BANNED_RE (e.g. "Lyrical Lemonade")
+  const godzillaOmv = {
+    id: 'r_0JjYUe5jo',
+    title: 'Eminem - Godzilla ft. Juice WRLD (Official Music Video)',
+    channel: 'Lyrical Lemonade',
+    artists: ['Eminem'],
+    duration: 266,
+    _ytMusicOmv: true,
+  };
+  assert.equal(
+    pickBestMusicVideo([godzillaOmv], {
+      cleanTitle: 'Godzilla',
+      cleanArtist: 'Eminem',
+      targetDuration: 211,
+    })?.id,
+    'r_0JjYUe5jo',
+  );
 });
 
 console.log(`\nmatch.test.mjs: ${passed} test groups passed`);

@@ -91,5 +91,21 @@ const again = await fetchLyrics({ ...p });
 console.log('after upgrade hunt:', again.upgrading, again.primary.source);
 
 globalThis.fetch = realFetch;
+
+// shape.js: splitRow must not leave a 1-word orphan tail or split mid-word
+const longLineText = 'I have been waiting for this moment all my life tonight';
+const shapedLine = present({
+  source: 'Test',
+  lines: [{ timestamp: 1000, endtime: 5000, text: [{ text: longLineText, timestamp: 1000, endtime: 5000 }] }],
+});
+assert.equal(shapedLine.lines.length, 1, '55-char line should stay 1 line rather than leaving an orphan word');
+
+const veryLongLine = 'When the lights go down in the city and the music starts playing tonight for us';
+const shapedVeryLong = present({
+  source: 'Test',
+  lines: [{ timestamp: 1000, endtime: 6000, text: [{ text: veryLongLine, timestamp: 1000, endtime: 6000 }] }],
+});
+assert.ok(shapedVeryLong.lines.every((l) => l.text.map((p) => p.text).join('').trim().length >= 14), 'no short orphan tail');
+
 console.log('lyrics tests passed');
 process.exit(0);

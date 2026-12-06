@@ -14,6 +14,7 @@
 
 import { openStream } from './openstreams.js';
 import { resolveDistubeAudioStream } from './videoStream.js';
+import { isBlacklisted, searchableTitle } from './match.js';
 import { Innertube, Platform, UniversalCache } from 'youtubei.js';
 import { safeFetch, withTimeout } from './cache.js';
 import { execFile as execute } from 'node:child_process';
@@ -1785,7 +1786,7 @@ let visitorDataPromise = null;
  * Fetches and caches a fresh YouTube visitorData token
  * so VISIONOS / ANDROID_VR player requests succeed immediately without LOGIN_REQUIRED / 403.
  */
-async function getVisitorData() {
+export async function getVisitorData() {
   const now = Date.now();
   if (cachedVisitorData && now - visitorDataFetchedAt < 6 * 60 * 60_000) {
     return cachedVisitorData;
@@ -1964,8 +1965,8 @@ export async function resolveStream(videoId, { skipClients = [], preferOpus = fa
   const fast = await resolveFastAudio(videoId, preferOpus).catch(() => null);
   if (fast?.url) return fast;
 
-  // 2. Direct PO-Token Resolution via ytdl-core
-  const distubeFallback = await resolveDistubeAudioStream(videoId, preferOpus).catch(() => null);
+  // 2. Direct PO-Token Resolution via ytdl-core (bounded so a broken player JS never stalls playback for 15s+)
+  const distubeFallback = await withTimeout(resolveDistubeAudioStream(videoId, preferOpus), 4500, null).catch(() => null);
   if (distubeFallback?.url) return distubeFallback;
 
   return null;
@@ -2003,11 +2004,27 @@ function detectPart(str) {
 
 // 1. Hard-rejected keywords (no live, TV/late-night shows, radio sessions, lyrics, fan-made/edits, audio-only, interviews)
 const BANNED_RE =
-  /\b(live|concert|unplugged|acoustic|session|performance|performs|tour|festival|jimmy\s*kimmel|jimmy\s*fallon|tonight\s*show|stephen\s*colbert|late\s*show|late\s*night|seth\s*meyers|james\s*corden|graham\s*norton|snl|saturday\s*night\s*live|tiny\s*desk|npr\s*music|colors\s*show|bbc\s*radio|live\s*lounge|iheartradio|siriusxm|vevo\s*lift|genius|open\s*mic|on\s*air|lyrical|lyric\s*video|lyrics|with\s*lyrics|audio|official\s*audio|full\s*audio|visualizer|visualiser|motion\s*poster|canvas|montage|recap|highlights?|outtakes?|bloopers?|unseen|fan\s*made|fanmade|fan\s*club|officials|edit|status|whatsapp|shorts|#shorts|teaser|trailer|promo|making|making\s*of|bts|behind\s*the\s*scenes|reaction|cover|karaoke|instrumental|8d|slowed|reverb|sped\s*up|lofi|lo-fi|mashup|jukebox|remix|dj\s*mix|interview|talk\s*show|podcast|q&a|vlog|speech|documentary|review|tutorial|dance\s*practice|choreography|audition|in\s*room|singing|jamming|rehearsal|practice|casual|at\s*home|home\s*video|room\s*recording|homerecording|selfie|snippet|preview|tribute|7clouds|syrebralvibes|cloudkid|unique\s*vibes|shadow\s*music)\b/i;
+  /\b(live|concert|unplugged|acoustic|session|performance|performs|tour|festival|jimmy\s*kimmel|jimmy\s*fallon|tonight\s*show|stephen\s*colbert|late\s*show|late\s*night|seth\s*meyers|james\s*corden|graham\s*norton|snl|saturday\s*night\s*live|tiny\s*desk|npr\s*music|colors\s*show|bbc\s*radio|live\s*lounge|iheartradio|siriusxm|vevo\s*lift|genius|open\s*mic|on\s*air|lyrical|lyric\s*video|lyrics|with\s*lyrics|audio|official\s*audio|full\s*audio|visualizer|visualiser|motion\s*poster|canvas|montage|recap|highlights?|outtakes?|bloopers?|unseen|fan\s*made|fanmade|fan\s*club|officials|edit|status|whatsapp|shorts|#shorts|teaser|trailer|promo|making|making\s*of|bts|behind\s*the\s*scenes|reaction|cover|karaoke|instrumental|vocals?\s*only|acapella|acappella|backing\s*track|stems?|8d|slowed|reverb|sped\s*up|lofi|lo-fi|mashup|jukebox|remix|dj\s*mix|interview|talk\s*show|podcast|q&a|vlog|speech|documentary|review|tutorial|dance\s*practice|choreography|audition|in\s*room|singing|jamming|rehearsal|practice|casual|at\s*home|home\s*video|room\s*recording|homerecording|selfie|snippet|preview|tribute|7clouds|syrebralvibes|cloudkid|unique\s*vibes|shadow\s*music)\b/i;
+const BANNED_ALL_RE = new RegExp(BANNED_RE.source, 'gi');
+
+function hasBannedMvKeyword(text, srcText = '') {
+  if (!text) return false;
+  if (isBlacklisted(text)) return true;
+  const normSrc = String(srcText || '').toLowerCase();
+  for (const m of String(text).matchAll(BANNED_ALL_RE)) {
+    const kw = m[0].toLowerCase().trim();
+    const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const inSrc = /^\w/.test(kw) && /\w$/.test(kw)
+      ? new RegExp(`\\b${escaped}\\b`, 'i').test(normSrc)
+      : normSrc.includes(kw);
+    if (!inSrc) return true;
+  }
+  return false;
+}
 
 // 2. Trusted official Indian & global label channels (blocks fan-made re-uploads)
 const INDIAN_LABELS_RE =
-  /\b(t-series|sony\s*music|zee\s*music|yrf|yash\s*raj|saregama|tips\s*official|tips\s*films|venus|shemaroo|speed\s*records|white\s*hill|eros\s*now|ultra\s*bollywood|ishtar\s*music|junglee\s*music|aditya\s*music|lahari\s*music|think\s*music|muzik247|desi\s*music\s*factory|vyrl|panorama\s*music|times\s*music|gaane\s*sune\s*ansune|bollywood\s*classics|goldmines|dharma|red\s*chillies)\b/i;
+  /\b(t-series|sony\s*music|zee\s*music|yrf|yash\s*raj|saregama|tips\s*official|tips\s*films|venus|shemaroo|speed\s*records|white\s*hill|eros\s*now|ultra\s*bollywood|ishtar\s*music|junglee\s*music|aditya\s*music|lahari\s*music|think\s*music|muzik247|desi\s*music\s*factory|vyrl|panorama\s*music|times\s*music|gaane\s*sune\s*ansune|bollywood\s*classics|goldmines|dharma|red\s*chillies|vishesh\s*films|fox\s*star|viacom18|pen\s*movies|balaji\s*motion|utv\s*motion|nadiadwala)\b/i;
 
 const GLOBAL_LABELS_RE =
   /\b(atlantic|interscope|republic|columbia|warner|universal|def\s*jam|rca\s*records|capitol|island\s*records|epic\s*records|fueled\s*by\s*ramen|monstercat|spinnin|ultra\s*records|hybe|jyp|smtown|yg\s*entertainment|xl\s*recordings|beggars|domino|sub\s*pop|matador|4ad|virgin\s*records|emi|geffen|polydor|parlophone)\b/i;
@@ -2019,6 +2036,7 @@ const tokens = (s = '') =>
     .toLowerCase()
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
+    .replace(/['’‘`]/g, '')
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .split(/\s+/)
     .filter(Boolean);
@@ -2052,9 +2070,25 @@ function sequelNumbers(s = '', cleanArtist = '') {
   return out;
 }
 
-function sameSequel(src, cand, cleanArtist = '') {
-  const a = sequelNumbers(src, cleanArtist);
-  const b = sequelNumbers(cand, cleanArtist);
+function sameSequel(src, cand, cleanArtist = '', album = '') {
+  // Strip bracketed film/edition packaging AND the known album/film name (e.g. `| Awarapan 2 |`)
+  // so a film sequel number is never mistaken for a song sequel.
+  const bareAlbum = String(album || '')
+    .replace(/\(.*?\)|\[.*?\]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const stripPackaging = (str) => {
+    let s = String(str || '')
+      .replace(/\((?:[^)]*\b)?(?:from|ost|soundtrack|motion\s+picture|official|video|music|remaster(?:ed)?|deluxe|edition)[^)]*\)/gi, ' ')
+      .replace(/\[(?:[^\]]*\b)?(?:from|ost|soundtrack|motion\s+picture|official|video|music|remaster(?:ed)?|deluxe|edition)[^\]]*\]/gi, ' ');
+    if (bareAlbum.length >= 3) {
+      const escaped = bareAlbum.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      s = s.replace(new RegExp(`\\b${escaped}\\b`, 'gi'), ' ');
+    }
+    return s;
+  };
+  const a = sequelNumbers(stripPackaging(src), cleanArtist);
+  const b = sequelNumbers(stripPackaging(cand), cleanArtist);
   if (a.size !== b.size) return false;
   for (const n of a) if (!b.has(n)) return false;
   return true;
@@ -2069,7 +2103,14 @@ function isOfficialChannel(channel, cleanArtist, isVerifiedArtist = false) {
   if (INDIAN_LABELS_RE.test(ch)) return 'indian_label';
   if (GLOBAL_LABELS_RE.test(ch)) return 'global_label';
 
-  const chAlpha = ch.replace(/[^a-z0-9]/g, '');
+  const normAlpha = (s) =>
+    String(s || '')
+      .toLowerCase()
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]/g, '');
+
+  const chAlpha = normAlpha(ch);
 
   // Split multi-artist strings (e.g. "Adele", "Arijit Singh, Pritam", "The Weeknd & Daft Punk")
   const individualArtists = (cleanArtist || '')
@@ -2078,7 +2119,7 @@ function isOfficialChannel(channel, cleanArtist, isVerifiedArtist = false) {
     .filter(Boolean);
 
   for (const artist of individualArtists) {
-    const artistAlpha = artist.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const artistAlpha = normAlpha(artist);
     if (!artistAlpha) continue;
 
     // Strict Vevo check: `<artist>vevo` / `<artist>atvevo` / `<artist>onvevo` (blocks spoofed VEVO channels)
@@ -2132,25 +2173,38 @@ export function pickBestMusicVideo(candidates, { cleanTitle, cleanArtist, album 
     const duration = Number(v?.duration?.seconds || v?.duration || 0);
     if (!rawTitle || !channel) continue;
 
-    // A. Reject banned types (live, lyrics, fan-made, remix, interview, etc.) unless the song itself has that word
-    const bannedMatch = rawTitle.match(BANNED_RE);
-    if (bannedMatch && !new RegExp(`\\b${bannedMatch[0]}\\b`, 'i').test(srcText)) continue;
+    // A. Reject banned types (live, lyrics, fan-made, remix, interview, etc.) unless the song itself has that word.
+    // Exception: if the artist/label explicitly titled an upload "Official (Music) Video" and it only carries
+    // `live`/`tour` (e.g. Sia's 900M-view "Official Video - Live from ... Tour"), allow it only for the original
+    // artist or label, with a heavy penalty so any studio MV always beats it.
+    const isYtMusicOmv = v?._ytMusicOmv === true;
+    const isExplicitOfficialVideo = /\bofficial\s*(?:music\s*)?video\b|\bofficial\s*mv\b/i.test(rawTitle);
+    let isOfficialLiveVideo = false;
+    if (hasBannedMvKeyword(rawTitle, srcText)) {
+      const nonLiveSrc = `${srcText} live tour`;
+      if (isExplicitOfficialVideo && !hasBannedMvKeyword(rawTitle, nonLiveSrc)) {
+        isOfficialLiveVideo = true;
+      } else {
+        continue;
+      }
+    }
 
-    // Also reject if channel has banned keywords (like "Live Concerts", "Interview Channel")
-    if (BANNED_RE.test(channel)) continue;
+    // Reject if channel has banned keywords (like "Live Concerts"), unless YTM explicitly marked it as an OMV
+    // (e.g. Cole Bennett's "Lyrical Lemonade" channel hosts official OMVs like Eminem's "Godzilla").
+    if (!isYtMusicOmv && hasBannedMvKeyword(channel)) continue;
 
-    // B. Duration sanity (blocks shorts/teasers while allowing film video cuts & cinematic MV intros/outros)
+    // B. Duration sanity (blocks shorts/teasers while allowing 2-min Bollywood video cuts & cinematic MV intros/outros)
     if (duration > 0) {
       if (duration < 60 || duration > 720) continue;
       if (targetDuration > 0) {
-        const minDur = Math.max(60, Math.round(targetDuration * 0.45));
+        const minDur = Math.max(90, Math.round(targetDuration * 0.35));
         const maxDur = Math.min(720, Math.round(targetDuration * 1.65 + 110));
         if (duration < minDur || duration > maxDur) continue;
       }
     }
 
     // C. Sequel lock on song title (never compare album sequel numbers against MV title)
-    if (!sameSequel(cleanTitle, rawTitle, cleanArtist)) continue;
+    if (!sameSequel(cleanTitle, rawTitle, cleanArtist, album)) continue;
 
     // D. Song title precision check (allows official MVs with movie/cast/label credits when exact title phrase matches)
     const strippedTitle = rawTitle
@@ -2162,31 +2216,51 @@ export function pickBestMusicVideo(candidates, { cleanTitle, cleanArtist, album 
     const minRatio = titleWords.length <= 3 ? 1.0 : 0.85;
     if (hits / titleWords.length < minRatio) continue;
 
+    // For pipe-delimited titles ("Song Name | Movie | Singer"), the song's title words must appear
+    // in the primary title segment (not solely inside a movie/album name after `|`).
+    if (rawTitle.includes('|')) {
+      const segments = rawTitle.split('|').map((s) => s.trim()).filter(Boolean);
+      const firstSegWords = new Set(tokens(segments[0] || ''));
+      const firstIsArtist = artistWords.length > 0 && [...firstSegWords].every((w) => artistWords.includes(w));
+      const titleSeg = firstIsArtist && segments[1] ? segments[1] : segments[0] || '';
+      const titleSegWords = new Set(tokens(titleSeg));
+      const segHits = titleWords.filter((w) => titleSegWords.has(w)).length;
+      if (segHits / titleWords.length < minRatio) continue;
+    }
+
     const knownWords = new Set([...titleWords, ...artistWords, ...albumWords]);
     const extraTokens = candTokens.filter((w) => w.length > 1 && !knownWords.has(w));
-    const hasExactPhrase = normCleanTitle.length >= 3 && tokens(rawTitle).join(' ').includes(normCleanTitle);
-    const isYtMusicOmv = v?._ytMusicOmv === true;
+    const hasExactPhrase = normCleanTitle.length >= 3 && candTokens.join(' ').includes(normCleanTitle);
     // Reject only if there's NO exact title phrase AND it's NOT a YouTube Music OMV AND it has many unrelated words
     if (!isYtMusicOmv && !hasExactPhrase && extraTokens.length > Math.max(3, titleWords.length)) continue;
 
     // E. Official channel ONLY (YouTube Music OMV, Vevo, artist's own/verified channel, or official labels)
     const isVerifiedArtist = Boolean(v?.author?.is_verified_artist || v?.author?.is_verified);
-    const authority = isOfficialChannel(channel, cleanArtist) || (isYtMusicOmv ? 'ytmusic_omv' : null) || (isVerifiedArtist ? 'verified' : null);
+    const authority =
+      isOfficialChannel(channel, cleanArtist, isVerifiedArtist) ||
+      (isYtMusicOmv ? 'ytmusic_omv' : null) ||
+      (isVerifiedArtist ? 'verified' : null);
     if (!authority) continue;
-
-    // Require explicit Official MV signal unless it's directly from YouTube Music's OMV shelf or VEVO/artist channel.
-    const hasOfficialTag = /\bofficial\s*(music\s*)?video\b|\bofficial\s*mv\b/i.test(rawTitle);
-    if (!isYtMusicOmv && !hasOfficialTag && authority === 'verified') continue;
+    if (
+      isOfficialLiveVideo &&
+      authority !== 'artist' &&
+      authority !== 'vevo' &&
+      authority !== 'indian_label' &&
+      authority !== 'global_label'
+    ) {
+      continue;
+    }
 
     // For label or generic verified channels, confirm primary artist OR >=2 artist tokens OR album appears in title/artists
     if (authority === 'indian_label' || authority === 'global_label' || authority === 'verified' || authority === 'ytmusic_omv') {
-      const lower = `${rawTitle} ${(v?.artists || []).join(' ')} ${channel}`.toLowerCase();
-      const normRaw = tokens(`${rawTitle} ${(v?.artists || []).join(' ')} ${channel}`).join(' ');
+      const candText = `${rawTitle} ${(v?.artists || []).join(' ')} ${channel}`;
+      const candTokenSet = new Set(tokens(candText));
+      const normRaw = tokens(candText).join(' ');
       const hasFullArtist = normCleanArtist.length >= 3 && normRaw.includes(normCleanArtist);
-      const hasPrimaryArtist = primaryArtistWords.length > 0 && primaryArtistWords.every((w) => lower.includes(w));
-      const matchedArtistCount = artistWords.filter((w) => lower.includes(w)).length;
+      const hasPrimaryArtist = primaryArtistWords.length > 0 && primaryArtistWords.every((w) => candTokenSet.has(w));
+      const matchedArtistCount = artistWords.filter((w) => candTokenSet.has(w)).length;
       const hasArtistTokens = hasPrimaryArtist || (artistWords.length > 0 && matchedArtistCount >= Math.min(2, artistWords.length));
-      const hasAlbum = albumWords.length > 0 && albumWords.every((w) => lower.includes(w));
+      const hasAlbum = albumWords.length > 0 && albumWords.every((w) => candTokenSet.has(w));
       if (!hasFullArtist && !hasArtistTokens && !hasAlbum) continue;
     }
 
@@ -2219,6 +2293,9 @@ export function pickBestMusicVideo(candidates, { cleanTitle, cleanArtist, album 
       rank += 15;
     }
 
+    // Studio official MVs must always outrank an "Official Video - Live from Tour" release
+    if (isOfficialLiveVideo) rank -= 120;
+
     valid.push({ video: v, rank });
   }
 
@@ -2231,20 +2308,14 @@ export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
   const album = String(opts.album || '').trim();
   const targetDuration = parseFloat(opts.duration || '0') > 0 ? parseFloat(opts.duration || '0') : 0;
 
-  const cleanTitle = (title || '')
-    .replace(/\(.*?\)/g, '')
-    .replace(/\[.*?\]/g, '')
-    .replace(/official\s+(?:music\s+)?video/gi, '')
-    .replace(/full\s+(?:audio|video)\s+song/gi, '')
-    .replace(/lyrics?/gi, '')
-    .trim();
-
   const cleanArtist = (artist || '')
     .replace(/\(.*?\)/g, '')
     .replace(/\[.*?\]/g, '')
     .replace(/feat\..*$/i, '')
     .replace(/ft\..*$/i, '')
     .trim();
+
+  const cleanTitle = searchableTitle(title || '', cleanArtist) || (title || '').trim();
 
   const queryKey = [cleanTitle, cleanArtist, album, targetDuration ? Math.round(targetDuration) : ''].join('|').toLowerCase();
   const mvCached = mvResolveCache.get(queryKey);
@@ -2300,9 +2371,20 @@ export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
       const cpInfo = await yt.getBasicInfo(counterpartId).catch(() => null);
       const cpTitle = cpInfo?.basic_info?.title || '';
       const cpChannel = cpInfo?.basic_info?.author || cpInfo?.basic_info?.channel?.name || '';
-      const srcText = `${cleanTitle} ${album}`;
-      const bannedCp = cpTitle.match(BANNED_RE);
-      if (cpTitle && cpChannel && (!bannedCp || new RegExp(`\\b${bannedCp[0]}\\b`, 'i').test(srcText)) && !BANNED_RE.test(cpChannel)) {
+      const cpDur = Number(cpInfo?.basic_info?.duration || 0);
+      const cpVerified = pickBestMusicVideo(
+        [
+          {
+            id: counterpartId,
+            title: cpTitle,
+            channel: cpChannel,
+            duration: cpDur,
+            _ytMusicOmv: true,
+          },
+        ],
+        { cleanTitle, cleanArtist, album, targetDuration },
+      );
+      if (cpVerified) {
         const result = {
           videoId: counterpartId,
           title: cpTitle,
@@ -2342,27 +2424,92 @@ export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
       returnAll: true,
     });
 
-    // Double-check top 3 candidates via getBasicInfo in parallel, rejecting tiny unverified uploads
-    // and ranking official candidates by popularity (view_count) so true MVs always win.
-    const srcText = `${cleanTitle} ${album}`;
-    const topCandidates = (ranked || []).filter((c) => c?.id).slice(0, 5);
+    // Include up to 2 top official-channel search hits whose search snippet title may have been
+    // auto-translated by YouTube (e.g. Hindi ↔ English), so getBasicInfo can read their real title.
+    const topIds = new Set((ranked || []).map((c) => c?.id).filter(Boolean));
+    const translatedFallback = [];
+    for (const r of settled) {
+      for (const v of (r?.videos || []).slice(0, 3)) {
+        if (!v?.id || topIds.has(v.id)) continue;
+        const ch = (v?.author?.name || v?.author?.text || v?.channel || '').trim();
+        const dur = Number(v?.duration?.seconds || v?.duration || 0);
+        const isOac = Boolean(v?.author?.is_verified_artist || v?.author?.is_verified);
+        if (!ch || !isOfficialChannel(ch, cleanArtist, isOac)) continue;
+        if (dur > 0 && (dur < 60 || dur > 720)) continue;
+        if (hasBannedMvKeyword(v?.title?.text || v?.title || '', `${cleanTitle} ${album}`) || hasBannedMvKeyword(ch)) continue;
+        topIds.add(v.id);
+        translatedFallback.push(v);
+        if (translatedFallback.length >= 2) break;
+      }
+      if (translatedFallback.length >= 2) break;
+    }
+
+    // Double-check top 5 candidates (+ up to 2 translated official-channel hits) via getBasicInfo in parallel,
+    // re-verifying actual title/channel/duration through pickBestMusicVideo and ranking by authority + quality + views.
+    const topCandidates = [...(ranked || []).filter((c) => c?.id).slice(0, 5), ...translatedFallback];
     const verifiedInfos = await Promise.all(
       topCandidates.map(async (cand, idx) => {
         const info = await yt.getBasicInfo(cand.id).catch(() => null);
         const realTitle = info?.basic_info?.title || cand.title?.text || cand.title || '';
         const realChannel = info?.basic_info?.author || info?.basic_info?.channel?.name || cand.channel || '';
+        const realDuration = Number(info?.basic_info?.duration || cand?.duration?.seconds || cand?.duration || 0);
         const viewCount = Number(info?.basic_info?.view_count || 0);
         if (!realTitle || !realChannel) return null;
 
-        const bannedTitle = realTitle.match(BANNED_RE);
-        if (bannedTitle && !new RegExp(`\\b${bannedTitle[0]}\\b`, 'i').test(srcText)) return null;
-        if (BANNED_RE.test(realChannel)) return null;
         const isOac = Boolean(cand?.author?.is_verified_artist || cand?.author?.is_verified);
-        const auth = isOfficialChannel(realChannel, cleanArtist, isOac);
-        if (!auth) return null;
-        if (viewCount > 0 && viewCount < 10_000 && auth === 'verified') return null;
+        const verified = pickBestMusicVideo(
+          [
+            {
+              id: cand.id,
+              title: realTitle,
+              channel: realChannel,
+              artists: cand.artists || [],
+              duration: realDuration,
+              author: { name: realChannel, is_verified_artist: isOac },
+              _ytMusicOmv: cand._ytMusicOmv === true,
+            },
+          ],
+          { cleanTitle, cleanArtist, album, targetDuration },
+        );
+        if (!verified) return null;
 
-        const score = (topCandidates.length - idx) * 6 + Math.round(Math.log10(Math.max(10, viewCount)) * 15);
+        const auth =
+          isOfficialChannel(realChannel, cleanArtist, isOac) ||
+          (cand._ytMusicOmv ? 'ytmusic_omv' : null) ||
+          (isOac ? 'verified' : null);
+        if (!auth) return null;
+        const hasOfficialTag = /\bofficial\s*(music\s*)?video\b|\bofficial\s*mv\b/i.test(realTitle);
+        if (viewCount > 0 && auth === 'verified' && !cand._ytMusicOmv && viewCount < (hasOfficialTag ? 10_000 : 50_000)) {
+          return null;
+        }
+
+        const authBonus =
+          auth === 'ytmusic_omv' || auth === 'vevo'
+            ? 25
+            : auth === 'indian_label' || auth === 'global_label' || auth === 'artist'
+              ? 20
+              : 0;
+        const qualityBonus = /\b(8k|4320p)\b/i.test(realTitle)
+          ? 35
+          : /\b(4k|2160p|uhd|remastered)\b/i.test(realTitle)
+            ? 25
+            : 0;
+        const livePenalty = /\b(?:live|tour)\b/i.test(realTitle) && !/\b(?:live|tour)\b/i.test(cleanTitle) ? -80 : 0;
+        const videoTagBonus = /\bofficial\s*(music\s*)?video\b|\bofficial\s*mv\b/i.test(realTitle)
+          ? 25
+          : /\bfull\s*video(?:\s*song)?\b|\bvideo\s*song\b/i.test(realTitle)
+            ? 18
+            : 0;
+        const classicRemasterBonus =
+          /\bbollywood\s*classics\b/i.test(realChannel) && viewCount >= 100_000 ? 45 : 0;
+        const score =
+          (topCandidates.length - idx) * 2 +
+          authBonus +
+          qualityBonus +
+          videoTagBonus +
+          classicRemasterBonus +
+          livePenalty +
+          Math.round(Math.log10(Math.max(10, viewCount)) * 20);
         return {
           score,
           result: {

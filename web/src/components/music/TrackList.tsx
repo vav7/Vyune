@@ -130,6 +130,7 @@ function RowBase(props: RowProps) {
       class={`${row} ${rowVariant[props.variant]} cursor-pointer`}
       data-variant={props.variant}
       data-current={current() || undefined}
+      onPointerEnter={() => playerStore.prefetch(track())}
       onClick={(e) => {
         if ((e.target as HTMLElement).closest('button, a, [role="menu"]')) return;
         onPlay();

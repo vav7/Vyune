@@ -87,4 +87,15 @@ assert.equal(continuationToken({ x: 1 }), null);
 assert.deepEqual(parseSearchSuggestions({ a: { searchSuggestionRenderer: { navigationEndpoint: { searchEndpoint: { query: 'blinding lights' } } } } }), ['blinding lights']);
 assert.equal(normalizeFilter('Artists'), 'artists');
 assert.equal(normalizeFilter('nonsense'), 'all');
+
+// Explicit vs clean and version takes (Remix) must NOT be collapsed by deduplication
+const explicitVsClean = parseSearchPage({
+  contents: [
+    row({ videoId: 'clean1', title: 'Starboy', explicit: false, byline: ['Song', sep, link('The Weeknd', 'UCw', 'MUSIC_PAGE_TYPE_ARTIST'), sep, '3:50'] }),
+    row({ videoId: 'exp1', title: 'Starboy', explicit: true, byline: ['Song', sep, link('The Weeknd', 'UCw', 'MUSIC_PAGE_TYPE_ARTIST'), sep, '3:50'] }),
+    row({ videoId: 'rmx1', title: 'Starboy (Kygo Remix)', explicit: false, byline: ['Song', sep, link('The Weeknd', 'UCw', 'MUSIC_PAGE_TYPE_ARTIST'), sep, '4:05'] }),
+  ],
+});
+assert.deepEqual(explicitVsClean.rows.map((r) => r.track.id), ['clean1', 'exp1', 'rmx1']);
+
 console.log('search.test.mjs: ok');

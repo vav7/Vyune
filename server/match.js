@@ -52,7 +52,7 @@ const DASH_PASSES = 3;
 
 const BRACKETED = /[(\[]([^()\[\]]*)[)\]]/g;
 const DASH = /\s+[-–—|]+\s+/;
-const FEATURING = /\b(feat|ft|featuring|with)\b.*/;
+const FEATURING = /\s+(?:feat|ft|featuring)\b.*/;
 /** `~` and the wave dash join words in Japanese titles ("真夜中のドア〜stay"). */
 const WORD_SPLIT = /[\s.·~〜]+/;
 /**
@@ -604,9 +604,23 @@ function albumScore(wanted, got) {
   return want === have ? ALBUM_EXACT : 0;
 }
 
+const CLEAN_TAG_RE =
+  /\((?:[^)]*\b)?(?:clean(?:\s+(?:version|edit|radio|cut))?|censored|radio\s+clean)(?:\b[^)]*)?\)|\[(?:[^\]]*\b)?(?:clean(?:\s+(?:version|edit|radio|cut))?|censored|radio\s+clean)(?:\b[^\]]*)?\]|\bclean\s+(?:version|edit)\b/i;
+const EXPLICIT_TAG_RE =
+  /\((?:[^)]*\b)?(?:explicit(?:\s+(?:version|edit|cut))?|uncensored)(?:\b[^)]*)?\)|\[(?:[^\]]*\b)?(?:explicit(?:\s+(?:version|edit|cut))?|uncensored)(?:\b[^\]]*)?\]|\bexplicit\s+(?:version|edit)\b/i;
+
+/** Infer explicitness from explicit/clean edition tags when metadata omits the flag. */
+export function inferExplicit(title, album = null) {
+  const hay = `${title || ''} ${album || ''}`;
+  if (CLEAN_TAG_RE.test(hay)) return false;
+  if (EXPLICIT_TAG_RE.test(hay)) return true;
+  return null;
+}
+
 /** Clean and uncensored editions can be metadata-identical: when both state the flag they must agree. */
 function explicitScore(wanted, got) {
-  if (wanted == null || got == null) return 0;
+  if (wanted == null) return got === true ? 2 : 0;
+  if (got == null) return 0;
   return wanted !== got ? null : EXPLICIT_EXACT;
 }
 
@@ -629,6 +643,14 @@ export function isSevereMismatch(expectedSec, actualSec) {
   return Math.abs(actualSec - expectedSec) > DURATION_LIMIT_SEC;
 }
 
+const SEQUEL_RE = /\b(?:(?:part|pt|vol|volume|chapter)\s*([0-9]+|[ivx]+)|([2-9]|1[0-9]|ii|iii|iv|vi|vii|viii|ix))\b/i;
+const ROMAN_NUM = { i: '1', ii: '2', iii: '3', iv: '4', v: '5', vi: '6', vii: '7', viii: '8', ix: '9', x: '10' };
+const extractSequelNum = (s) => {
+  const m = s.match(SEQUEL_RE);
+  const raw = (m?.[1] || m?.[2] || '').toLowerCase();
+  return raw ? (ROMAN_NUM[raw] || raw) : null;
+};
+
 /**
  * Disambiguates franchise sequels and parts (e.g. Awarapan 2 vs Awarapan, Hate Story 4 vs Hate Story).
  * Returns true if one is explicitly a numbered sequel/part and the other is a different number or unnumbered.
@@ -637,12 +659,13 @@ export function areSequelClash(a, b) {
   if (!a || !b) return false;
   const sA = String(a).toLowerCase();
   const sB = String(b).toLowerCase();
-  const numA = (sA.match(/\b(?:part|pt|vol|volume)?\s*([0-9]+|[ivx]+)\b/i) || [])[1];
-  const numB = (sB.match(/\b(?:part|pt|vol|volume)?\s*([0-9]+|[ivx]+)\b/i) || [])[1];
-  if (numA && numB && numA.toLowerCase() !== numB.toLowerCase()) return true;
+  const numA = extractSequelNum(sA);
+  const numB = extractSequelNum(sB);
+  if (numA && numB && numA !== numB) return true;
   if ((numA && !numB) || (!numA && numB)) {
-    const baseA = sA.replace(/\b(?:part|pt|vol|volume)?\s*([0-9]+|[ivx]+)\b/gi, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-    const baseB = sB.replace(/\b(?:part|pt|vol|volume)?\s*([0-9]+|[ivx]+)\b/gi, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    const stripRe = new RegExp(SEQUEL_RE.source, 'gi');
+    const baseA = sA.replace(stripRe, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    const baseB = sB.replace(stripRe, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
     if (baseA && baseB && (baseA === baseB || (baseA.length >= 4 && baseB.length >= 4 && (baseA.includes(baseB) || baseB.includes(baseA))))) {
       return true;
     }
@@ -719,7 +742,9 @@ export function score(candidate, target) {
     // video: visual intros make its runtime say nothing about the master.
     (!target.isVideo && withinSeconds(candidate, target, CREDIT_OVERRIDE_SEC) ? CREDITS_DISAGREE : null);
   if (artist == null) return null;
-  const explicit = explicitScore(target.isExplicit ?? null, candidate.isExplicit ?? null);
+  const targetExplicit = target.isExplicit ?? inferExplicit(target.title, target.album);
+  const candExplicit = candidate.isExplicit ?? inferExplicit(candidate.title, candidate.album);
+  const explicit = explicitScore(targetExplicit, candExplicit);
   if (explicit == null) return null;
   // Duration is checked FIRST, and the penalty grows with the drift. A row
   // that runs minutes long is a medley or a compilation, whatever its title.
@@ -825,6 +850,27 @@ export function uniquelyMostCreditedCloseMatch(candidates, target) {
   if (topCredits < 2) return null;
   const winners = rank.filter(([, n]) => n === topCredits).map(([c]) => c);
   return winners.length === 1 ? winners[0] : null;
+}
+
+/** Normalize any track/row object into the shape expected by `score()` and `ranked()`. */
+export function toMatchCandidate(track) {
+  if (!track) return null;
+  const artist =
+    track.artist != null
+      ? String(track.artist)
+      : Array.isArray(track.artists)
+        ? track.artists.join(', ')
+        : '';
+  const rawDur = track.durationSec ?? track.duration;
+  const durationSec = Number.isFinite(rawDur) && rawDur > 0 ? Math.round(rawDur) : null;
+  return {
+    ...track,
+    title: track.title || '',
+    artist,
+    durationSec,
+    album: track.album || null,
+    isExplicit: track.isExplicit ?? track.explicit ?? null,
+  };
 }
 
 /** Yes-or-no convenience for callers that don't need the confidence. */

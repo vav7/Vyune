@@ -45,6 +45,7 @@ export const api = {
         album: track.album || '',
         duration: track.duration ? String(track.duration) : '',
       });
+      if (track.explicit === true) p.set('explicit', '1');
       if (supportsOpusMse()) p.set('codec', 'opus');
       if (refresh) p.set('refresh', '1');
       if (wrapper !== 'auto') p.set('wrapper', wrapper);
@@ -57,6 +58,7 @@ export const api = {
       album: track.album || '',
       duration: track.duration ? String(track.duration) : '',
     });
+    if (track.explicit === true) p.set('explicit', '1');
     if (supportsOpusMse()) p.set('codec', 'opus');
     // An upload or video-still track is not a guaranteed studio recording:
     // resolve its official studio song recording before streaming.

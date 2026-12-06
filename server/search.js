@@ -19,6 +19,7 @@
  */
 
 import { collectRenderers, getYT, kindForBrowseId, parseDuration, pickThumb } from './yt.js';
+import { searchableTitle } from './match.js';
 import { safeFetch, UA, withTimeout } from './cache.js';
 
 /** SearchFilter: the label and the `params` YouTube filters with. */
@@ -293,17 +294,15 @@ export function parseSearchPage(data, { includeVideos = false } = {}) {
 
   const normalizeSongKey = (track) => {
     if (!track?.title) return null;
-    const cleanTitle = String(track.title)
-      .toLowerCase()
-      .replace(/\(.*?\)/g, '')
-      .replace(/\[.*?\]/g, '')
-      .replace(/[^\p{L}\p{N}]/gu, '')
-      .trim();
     const primaryArtist = String(track.artists?.[0] || track.artist || '')
       .toLowerCase()
       .replace(/[^\p{L}\p{N}]/gu, '')
       .trim();
-    return cleanTitle ? `${cleanTitle}|${primaryArtist}` : null;
+    const titleKey = searchableTitle(track.title, track.artists?.[0] || track.artist || '')
+      .replace(/[^\p{L}\p{N}]/gu, '')
+      .trim();
+    if (!titleKey) return null;
+    return `${titleKey}|${primaryArtist}|${track.explicit ? 'e' : 'c'}`;
   };
 
   const push = (row, key) => {

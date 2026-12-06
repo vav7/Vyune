@@ -92,7 +92,7 @@ const CHROME = `
     background: transparent !important;
     opacity: 0 !important;
   }
-  /* Three instrumental gap dots: calm, stationary, strictly horizontal */
+  /* Three instrumental gap dots: calm, stationary, strictly horizontal with clear breathing room */
   .lyrics-gap,
   .lyrics-line.lyrics-gap,
   .lyrics-gap-container {
@@ -103,6 +103,8 @@ const CHROME = `
     white-space: nowrap !important;
     width: auto !important;
     min-width: 0 !important;
+    padding-block: 14px !important;
+    margin-block: 8px 26px !important;
   }
   .lyrics-gap .main-vocal-container {
     transform: none !important;
@@ -121,18 +123,18 @@ const CHROME = `
   .lyrics-gap .lyrics-syllable,
   .lyrics-line.lyrics-gap .lyrics-syllable,
   .lyrics-gap-container .lyrics-syllable {
-    width: 14px !important;
-    height: 14px !important;
-    min-width: 14px !important;
-    min-height: 14px !important;
-    max-width: 14px !important;
-    max-height: 14px !important;
+    width: 18px !important;
+    height: 18px !important;
+    min-width: 18px !important;
+    min-height: 18px !important;
+    max-width: 18px !important;
+    max-height: 18px !important;
     aspect-ratio: 1 / 1 !important;
     border-radius: 50% !important;
     padding: 0 !important;
     padding-block: 0 !important;
     margin-block: 0 !important;
-    margin-inline: 4px !important;
+    margin-inline: 6px !important;
     -webkit-mask-image: none !important;
     mask-image: none !important;
     flex-shrink: 0 !important;
@@ -173,6 +175,19 @@ const CHROME = `
   .lyrics-line:not(.singer-right) {
     padding-inline-start: 0 !important;
     padding-inline-end: 28px !important;
+  }
+  :host([data-compact]) .lyrics-container {
+    padding-inline-start: 4px !important;
+    padding-inline-end: 12px !important;
+  }
+  :host([data-compact]) .lyrics-line:not(.singer-right) {
+    padding-inline-end: 8px !important;
+  }
+  :host([data-compact]) .lyrics-container.has-duet-lines .lyrics-line.singer-left {
+    padding-inline-end: 14% !important;
+  }
+  :host([data-compact]) .lyrics-container.has-duet-lines .lyrics-line.singer-right {
+    padding-inline-start: 14% !important;
   }
   /* ---- Honest Line-Synced Lyrics (No Fake Horizontal Progressive Wipe) ---- */
   .lyrics-syllable.line-synced,
@@ -431,6 +446,7 @@ export function AmLyricsView(props: {
     next.songDurationMs = Math.round((playerStore.current?.duration || 0) * 1000) || undefined;
     const shaping = props.lines.some((line) => line.text.some((syllable) => SHAPING.test(syllable.text)));
     if (shaping) next.setAttribute('data-shaping', '');
+    if (!props.full) next.setAttribute('data-compact', '');
     const size = Math.round((props.full ? 38 : 20) * (shaping ? 1.15 : 1));
     next.style.cssText = `display:block;width:100%;height:100%;--lyplus-font-family:${props.fontFamily};--lyplus-font-size-base:${size}px;--am-lyrics-line-height:${shaping ? 1.4 : 1.24};--am-lyrics-line-spacing:${shaping ? 26 : (props.full ? 24 : 18)}px;`;
     next.showRomanization = !props.full && props.romanization;

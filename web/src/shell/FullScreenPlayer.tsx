@@ -26,6 +26,7 @@ import { ArtVolume } from './ArtControls';
 import { PlayerMenu } from './PlayerMenu';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { api } from '@/lib/api';
+import { isVideoThumbnail } from '@/lib/artwork';
 import { cleanArtistDisplay } from '@/lib/artistCredits';
 import { posterCandidates, thumbCandidates, playerStore } from '@/store/player';
 import { LyricsPanel, LyricPreview } from './LyricsPanel';
@@ -215,7 +216,10 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
     queryKey: ['catalog-artwork', playerStore.current?.id],
     queryFn: ({ signal }: { signal: AbortSignal }) =>
       playerStore.current ? api.artwork(playerStore.current, signal) : Promise.resolve({ thumb: null }),
-    enabled: !!playerStore.current && playerStore.current.source === 'yt',
+    enabled:
+      !!playerStore.current &&
+      playerStore.current.source === 'yt' &&
+      (!playerStore.current.thumb || isVideoThumbnail(playerStore.current.thumb) || !!playerStore.current.isUpload),
     staleTime: 24 * 60 * 60 * 1000,
     retry: false,
   }));

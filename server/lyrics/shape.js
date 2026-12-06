@@ -122,8 +122,9 @@ export function alignSheetWords(sheet) {
 
 /* ---------------------------- long rows ---------------------------- */
 
-const MAX_ROW_CHARS = 46;
-const HARD_ROW_CHARS = 64;
+const MAX_ROW_CHARS = 54;
+const HARD_ROW_CHARS = 72;
+const MIN_TAIL_CHARS = 14;
 const isCjk = (t) => /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(t);
 
 function splitRow(line) {
@@ -131,14 +132,16 @@ function splitRow(line) {
   const full = rowText(line.text).trim();
   if (full.length <= MAX_ROW_CHARS) return [line];
   const cjk = isCjk(full);
-  const soft = cjk ? 18 : MAX_ROW_CHARS - 12;
+  const soft = cjk ? 18 : Math.min(MAX_ROW_CHARS - 12, Math.max(24, Math.ceil(full.length / 2)));
   const cap = cjk ? 26 : HARD_ROW_CHARS;
+  const minTail = cjk ? 5 : MIN_TAIL_CHARS;
   const out = [];
 
   if (line.text.length > 1) {
-    // word-synced: group the row's own timed words
+    // word-synced: group the row's own timed words, never splitting mid-word or leaving a 1-word orphan tail
     let group = [];
     let len = 0;
+    let consumed = 0;
     const flush = () => {
       if (!group.length) return;
       out.push({ ...line, text: group, timestamp: group[0].timestamp, endtime: group[group.length - 1].endtime, backgroundText: [] });
@@ -148,10 +151,14 @@ function splitRow(line) {
     line.text.forEach((part, i) => {
       group.push(part);
       len += part.text.length;
+      consumed += part.text.length;
       const next = line.text[i + 1];
-      const boundary = cjk || /\s$/.test(part.text) || (next && /^\s/.test(next.text)) || !next || part.part === false;
+      const remaining = full.length - consumed;
+      const boundary = cjk || /\s$/.test(part.text) || (next && /^\s/.test(next.text)) || !next;
       const punct = /[,.;:!?،。，！？、]\s*$/.test(part.text);
-      if (boundary && ((len >= soft && punct) || len >= soft + 8 || len >= cap)) flush();
+      if (boundary && remaining >= minTail && ((len >= soft && punct) || len >= soft + 8 || len >= cap)) {
+        flush();
+      }
     });
     flush();
   } else {
@@ -162,12 +169,20 @@ function splitRow(line) {
       for (let i = 0; i < text.length; i += 20) pieces.push(text.slice(i, i + 20));
     } else {
       let cur = '';
+      let consumed = 0;
       for (const word of text.split(/(?<=\s)/)) {
-        if (cur && (cur + word).length > soft && (/[,.;:!?]\s*$/.test(cur) || (cur + word).length > cap - 14)) {
+        const remaining = text.length - consumed;
+        if (
+          cur &&
+          remaining >= minTail &&
+          (cur + word).length > soft &&
+          (/[,.;:!?]\s*$/.test(cur) || (cur + word).length > cap - 14)
+        ) {
           pieces.push(cur);
           cur = '';
         }
         cur += word;
+        consumed += word.length;
       }
       if (cur) pieces.push(cur);
     }

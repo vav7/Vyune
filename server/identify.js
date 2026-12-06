@@ -24,7 +24,16 @@
 
 import { TTLCache, AsyncResolver, safeFetch, sleep } from './cache.js';
 import { tokenSim, levRatio, normText } from './textsim.js';
-import { score as matchScore, albumKey, sharesArtist } from './match.js';
+import {
+  score as matchScore,
+  albumKey,
+  sharesArtist,
+  isBlacklisted,
+  parseTitle,
+  areSequelClash,
+  inferExplicit,
+  DURATION_LIMIT_SEC,
+} from './match.js';
 
 const cache = new AsyncResolver(new TTLCache({ max: 2000, ttl: 7 * 24 * 3600_000 }), {
   ttl: 7 * 24 * 3600_000,
@@ -55,11 +64,12 @@ function covSim(a, b) {
 function scoreCandidate(q, cand) {
   // hard reject: same-ish title but wildly different recording length
   if (q.duration && cand.duration && Math.abs(q.duration - cand.duration) > 90) return 0;
+  const qFirst3 = normText(q.title).split(' ').slice(0, 3).join(' ');
   const tSim = Math.max(
     tokenSim(q.title, cand.title),
     levRatio(q.title, cand.title),
     // decorated YT titles: candidate "Get Lucky" inside "Get Lucky (feat…)"
-    normText(cand.title).includes(normText(q.title).split(' ').slice(0, 3).join(' ')) ? 0.8 : 0,
+    qFirst3.length >= 6 && normText(cand.title).includes(qFirst3) ? 0.8 : 0,
   );
   const aSim = q.artist
     ? Math.max(covSim(q.artist, cand.artist), tokenSim(q.artist, cand.artist), levRatio(q.artist, cand.artist))
@@ -96,7 +106,7 @@ const asCandidate = (c) => ({
   artist: c.artist,
   durationSec: c.duration || null,
   album: c.album || null,
-  isExplicit: null,
+  isExplicit: c.isExplicit ?? null,
 });
 
 /**
@@ -104,12 +114,15 @@ const asCandidate = (c) => ({
  * case above. Null means "not the same recording".
  */
 function identityScore(q, cand) {
+  const effectiveArtist =
+    q.artist && !isLabelish(q.artist) && !releaseCarriesTheName(q.artist, cand) ? q.artist : '';
+  const qExplicit = q.isExplicit ?? q.explicit ?? null;
   const target = {
     title: q.title,
-    artist: q.artist && !releaseCarriesTheName(q.artist, cand) ? q.artist : '',
+    artist: effectiveArtist,
     durationSec: q.duration || null,
     album: q.album || null,
-    isExplicit: null,
+    isExplicit: qExplicit,
   };
   return matchScore(asCandidate(cand), target);
 }
@@ -150,6 +163,12 @@ async function itunes(q) {
           album: t.collectionName || '',
           duration: t.trackTimeMillis ? Math.round(t.trackTimeMillis / 1000) : 0,
           isrc: t.isrc10 || null,
+          isExplicit:
+            t.trackExplicitness === 'explicit'
+              ? true
+              : t.trackExplicitness === 'cleaned' || t.trackExplicitness === 'notExplicit'
+                ? false
+                : null,
         });
       }
     } catch {
@@ -160,10 +179,11 @@ async function itunes(q) {
 }
 
 async function deezer(q) {
-  // advanced query first, plain fallback
-  const adv = encodeURIComponent(`artist:"${q.artist}" track:"${q.title}"`);
-  const plain = encodeURIComponent(`${q.artist} ${q.title}`.trim());
-  for (const term of [adv, plain]) {
+  // advanced query first when artist is known, plain fallback
+  const terms = [];
+  if (q.artist) terms.push(encodeURIComponent(`artist:"${q.artist}" track:"${q.title}"`));
+  terms.push(encodeURIComponent(`${q.artist || ''} ${q.title}`.trim()));
+  for (const term of terms) {
     const r = await safeFetch(`https://api.deezer.com/search?q=${term}&limit=5`, { timeout: 4500 });
     if (!r?.ok) continue;
     try {
@@ -175,6 +195,7 @@ async function deezer(q) {
         album: t.album?.title || '',
         duration: t.duration || 0,
         isrc: t.isrc || null,
+        isExplicit: typeof t.explicit_lyrics === 'boolean' ? t.explicit_lyrics : null,
       }));
       if (out.length) return out;
     } catch {}
@@ -267,7 +288,8 @@ async function biniIdentify(q) {
 }
 
 async function lrcRedMatch(q) {
-  const params = new URLSearchParams({ track: q.title, artist: q.artist });
+  const params = new URLSearchParams({ track: q.title });
+  if (q.artist) params.set('artist', q.artist);
   if (q.duration) params.set('duration', String(Math.round(q.duration)));
   const r = await safeFetch(`https://lrc.red/match.json?${params}`, { timeout: 4500 });
   if (!r?.ok) return [];
@@ -297,12 +319,99 @@ export function isLabelish(artist = '') {
 }
 
 /**
- * @param {{title:string, artist?:string, album?:string, duration?:number}} q
- * @returns {Promise<{isrc:string|null, canonical:{title,artist,album,duration}, confidence:number, sources:string[]}|null>}
+ * Judge a set of catalog candidates against `q` using match.js as the primary gate.
+ * Any fallback never overrides version markers, sequel clashes, explicitness, or duration limits.
+ */
+export function selectBestIdentityCandidate(q, rawCandidates) {
+  const all = (rawCandidates || []).filter((c) => c && c.title && !isBlacklisted(c.title, c.artist));
+  if (!all.length) return null;
+
+  const judged = all
+    .map((c) => ({ c, points: identityScore(q, c) }))
+    .filter((x) => x.points != null)
+    .sort((a, b) => b.points - a.points);
+
+  let best = null;
+  let confidence = 0;
+  if (judged.length) {
+    best = judged[0].c;
+    confidence = scoreToConfidence(judged[0].points);
+  }
+
+  // Only allow the fuzzy fallback when all hard recording-identity invariants still hold.
+  if (!best) {
+    const qParsed = parseTitle(q.title, q.artist);
+    const qExplicit = q.isExplicit ?? q.explicit ?? inferExplicit(q.title, q.album);
+    const fuzzy = all
+      .filter((c) => {
+        if (areSequelClash(q.title, c.title)) return false;
+        if (q.album && c.album && areSequelClash(q.album, c.album)) return false;
+        if (q.duration && c.duration && Math.abs(q.duration - c.duration) > DURATION_LIMIT_SEC) return false;
+        const cParsed = parseTitle(c.title, c.artist);
+        if (
+          qParsed.versions.size !== cParsed.versions.size ||
+          ![...qParsed.versions].every((v) => cParsed.versions.has(v))
+        ) {
+          return false;
+        }
+        const cExplicit = c.isExplicit ?? inferExplicit(c.title, c.album);
+        if (qExplicit != null && cExplicit != null && qExplicit !== cExplicit) return false;
+        return (
+          !q.artist ||
+          isLabelish(q.artist) ||
+          releaseCarriesTheName(q.artist, c) ||
+          sharesArtist(q.artist, c.artist)
+        );
+      })
+      .map((c) => ({ c, s: scoreCandidate(q, c) }))
+      .filter((x) => x.s >= 0.78)
+      .sort((a, b) => b.s - a.s);
+    if (fuzzy.length) {
+      best = fuzzy[0].c;
+      confidence = 0.68;
+    }
+  }
+
+  if (!best) return null;
+
+  // ISRC: prefer one two independent sources agree on; else the best scorer's
+  const counts = new Map();
+  for (const c of all) {
+    if (!c.isrc) continue;
+    const points = identityScore(q, c);
+    if (points != null && points >= 115) counts.set(c.isrc, (counts.get(c.isrc) || 0) + 1);
+  }
+  const agreed = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+  const isrc =
+    (agreed && agreed[1] >= 2 ? agreed[0] : null) ||
+    best.isrc ||
+    [...all]
+      .sort((a, b) => (identityScore(q, b) ?? -1) - (identityScore(q, a) ?? -1))
+      .find((c) => c.isrc && identityScore(q, c) != null)?.isrc ||
+    null;
+
+  return {
+    isrc,
+    canonical: {
+      title: best.title,
+      artist: best.artist,
+      album: best.album || q.album || '',
+      duration: best.duration || q.duration || 0,
+      explicit: best.isExplicit ?? null,
+    },
+    confidence: Math.round(confidence * 100) / 100,
+    sources: [...new Set(all.filter((c) => identityScore(q, c) != null).map((c) => c.source))],
+  };
+}
+
+/**
+ * @param {{title:string, artist?:string, album?:string, duration?:number, isExplicit?:boolean|null, explicit?:boolean|null}} q
+ * @returns {Promise<{isrc:string|null, canonical:{title,artist,album,duration,explicit?:boolean|null}, confidence:number, sources:string[]}|null>}
  */
 export function identify(q) {
   if (!q?.title) return Promise.resolve(null);
-  const key = `id:${normText(q.title)}|${normText(q.artist || '')}|${Math.round(q.duration || 0)}`;
+  const expKey = q.isExplicit ?? q.explicit ?? '';
+  const key = `id:${normText(q.title)}|${normText(q.artist || '')}|${normText(q.album || '')}|${Math.round(q.duration || 0)}|${expKey}`;
   return cache.resolve(key, async () => {
     // when the credited "artist" is just a label/channel, run a parallel
     // title-only pass so the real artist can be recovered from catalogs
@@ -322,73 +431,11 @@ export function identify(q) {
     }
     if (!all.length) return null;
 
-    // The matcher's verdict, candidate by candidate. It is the same judgement
-    // the stream resolver and the catalogue use, so the identity it names is
-    // the identity that will actually be played.
-    const judged = all
-      .map((c) => ({ c, points: identityScore(q, c) }))
-      .filter((x) => x.points != null)
-      .sort((a, b) => b.points - a.points);
-
-    let best = null;
-    let confidence = 0;
-    if (judged.length) {
-      best = judged[0].c;
-      confidence = scoreToConfidence(judged[0].points);
-    }
-
-    // The matcher refused everything. Fall back to the old fuzzy reading,
-    // but only where it is safe: the credit has to agree, or the runtimes
-    // have to agree to the second. A same-titled song by somebody else is
-    // not this song, however close the spelling.
-    if (!best) {
-      const fuzzy = all
-        .map((c) => ({ c, s: scoreCandidate(q, c) }))
-        .filter((x) => x.s >= 0.72)
-        .sort((a, b) => b.s - a.s);
-      const pick = fuzzy.find(
-        (x) =>
-          !q.artist ||
-          isLabelish(q.artist) ||
-          sharesArtist(q.artist, x.c.artist),
-      );
-      if (pick) {
-        best = pick.c;
-        confidence = 0.68;
-      }
-    }
-
-    if (!best) return null; // not confident — don't poison matching
+    const result = selectBestIdentityCandidate(q, all);
+    if (!result) return null; // not confident — don't poison matching
     if (process.env.LYRICS_DEBUG) {
-      console.error(`[identify] best=${best.title} | ${best.artist} | conf=${confidence}`);
+      console.error(`[identify] best=${result.canonical.title} | ${result.canonical.artist} | conf=${result.confidence}`);
     }
-
-    // ISRC: prefer one two independent sources agree on; else the best scorer's
-    const counts = new Map();
-    for (const c of all) {
-      if (!c.isrc) continue;
-      const points = identityScore(q, c);
-      if (points != null && points >= 115) counts.set(c.isrc, (counts.get(c.isrc) || 0) + 1);
-    }
-    const agreed = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
-    const isrc =
-      (agreed && agreed[1] >= 2 ? agreed[0] : null) ||
-      best.isrc ||
-      [...all]
-        .sort((a, b) => (identityScore(q, b) ?? -1) - (identityScore(q, a) ?? -1))
-        .find((c) => c.isrc && identityScore(q, c) != null)?.isrc ||
-      null;
-
-    return {
-      isrc,
-      canonical: {
-        title: best.title,
-        artist: best.artist,
-        album: best.album || q.album || '',
-        duration: best.duration || q.duration || 0,
-      },
-      confidence: Math.round(confidence * 100) / 100,
-      sources: [...new Set(all.filter((c) => identityScore(q, c) != null).map((c) => c.source))],
-    };
+    return result;
   });
 }

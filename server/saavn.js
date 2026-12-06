@@ -20,6 +20,7 @@ import {
   ranked,
   searchableTitle,
   sharesArtist,
+  toMatchCandidate,
   uniquelyMostCreditedCloseMatch,
   withinSeconds,
 } from './match.js';
@@ -181,26 +182,22 @@ export async function saavnSearch(query, limit = 15) {
       .map(mapSaavnTrack)
       .filter((t) => t && t.id && t.title);
 
+    const prioritized = prioritizeExplicit(results);
     const seenSongs = new Set();
-    const dedupedResults = [];
-    for (const t of results) {
-      const cleanTitle = String(t.title || '')
-        .toLowerCase()
-        .replace(/\(.*?\)/g, '')
-        .replace(/\[.*?\]/g, '')
-        .replace(/[^\p{L}\p{N}]/gu, '')
-        .trim();
+    const out = [];
+    for (const t of prioritized) {
       const primaryArtist = String(t.artists?.[0] || '')
         .toLowerCase()
         .replace(/[^\p{L}\p{N}]/gu, '')
         .trim();
-      const key = cleanTitle ? `${cleanTitle}|${primaryArtist}` : t.id;
+      const titleKey = searchableTitle(t.title, t.artists?.[0] || '')
+        .replace(/[^\p{L}\p{N}]/gu, '')
+        .trim();
+      const key = titleKey ? `${titleKey}|${primaryArtist}|${t.explicit ? 'e' : 'c'}` : t.id;
       if (seenSongs.has(key)) continue;
       seenSongs.add(key);
-      dedupedResults.push(t);
+      out.push(t);
     }
-
-    const out = prioritizeExplicit(dedupedResults);
     searchCache.set(cacheKey, { data: out, ts: Date.now() });
     if (searchCache.size > 800) {
       const oldest = searchCache.keys().next().value;
@@ -327,7 +324,17 @@ export async function findSaavnMatch(title, artist, extra = {}) {
   const cleanA = String(artist || extra.canonArtist || '').trim();
   if (!cleanT) return null;
 
-  const matchKey = [cleanT, cleanA, extra.featArtist || '', extra.album || '', extra.duration ? Math.round(extra.duration) : ''].join('|').toLowerCase();
+  const matchKey = [
+    cleanT,
+    cleanA,
+    extra.featArtist || '',
+    extra.album || '',
+    extra.duration ? Math.round(extra.duration) : '',
+    extra.explicit ?? '',
+    extra.isVideo ? 'v' : '',
+  ]
+    .join('|')
+    .toLowerCase();
   const cached = matchCache.get(matchKey);
   if (cached && Date.now() - cached.ts < 3600_000) {
     return cached.data;
@@ -346,7 +353,7 @@ export async function findSaavnMatch(title, artist, extra = {}) {
     artist: cleanA,
     durationSec: extra.duration > 0 ? Math.round(extra.duration) : null,
     album: extra.album || null,
-    isExplicit: null,
+    isExplicit: extra.explicit ?? null,
     isVideo: !!extra.isVideo,
     requiredArtists,
   };
@@ -398,22 +405,43 @@ function hasAllArtists(track, wantedArtists) {
   return wantedArtists.every((name) => sharesArtist(name, hay));
 }
 
-function evaluateSaavnCandidates(results, target) {
+export function evaluateSaavnCandidates(results, target) {
   if (!results || !results.length) return null;
 
   const required = target.requiredArtists || [];
-  const eligible = results.filter(
+  const baseEligible = results.filter(
     (t) =>
       (t.encrypted || t.streams?.length || t.streamUrl) &&
       !NOT_THE_SONG.test(t.title) &&
       !NOT_THE_SONG.test(t.album || '') &&
       (!target.artist || sharesArtist(target.artist, (t.artists || []).join(', '))) &&
-      (!required.length || hasAllArtists(t, required)) &&
       (!target.durationSec || target.isVideo || !t.duration || Math.abs(t.duration - target.durationSec) <= 15),
   );
+  if (!baseEligible.length) return null;
+
+  let eligible = required.length ? baseEligible.filter((t) => hasAllArtists(t, required)) : baseEligible;
+  if (!eligible.length && required.length) {
+    // Some catalogs omit a featured vocalist from `primary_artists` on multi-artist album cuts
+    // (e.g. "Fuck Wit Dre Day (feat. Jewell)" credited to "Dr. Dre, Snoop Dogg, Rbx").
+    // Allow only when >= 2 main artists agree AND runtime agrees within CREDIT_OVERRIDE_SEC (2s).
+    const mainWanted = artistNames(target.artist).filter(
+      (n) => !required.some((r) => sharesArtist(r, n.join(' '))),
+    );
+    if (mainWanted.length >= 2 && target.durationSec) {
+      eligible = baseEligible.filter((t) => {
+        const candArtists = (t.artists || []).join(', ');
+        const matchedMain = mainWanted.filter((n) => sharesArtist(n.join(' '), candArtists)).length;
+        return (
+          matchedMain >= 2 &&
+          t.duration &&
+          Math.abs(t.duration - target.durationSec) <= CREDIT_OVERRIDE_SEC
+        );
+      });
+    }
+  }
   if (!eligible.length) return null;
 
-  const candidates = eligible.map((t) => ({ ...asCandidate(t), track: t }));
+  const candidates = eligible.map((t) => ({ ...toMatchCandidate(t), track: t }));
   let matches = ranked(candidates, target);
   if (!matches.length) return null;
 
@@ -437,20 +465,7 @@ function evaluateSaavnCandidates(results, target) {
       }
     }
     const canonical = uniquelyMostCreditedCloseMatch(matches, target);
-    if (!canonical) {
-      if (process.env.SAAVN_STRICT === '1') return null;
-      const byRuntime = [...matches].sort((a, b) => {
-        if (!target.durationSec) return 0;
-        return (
-          Math.abs((a.durationSec || 1e6) - target.durationSec) -
-          Math.abs((b.durationSec || 1e6) - target.durationSec)
-        );
-      });
-      if (target.durationSec && Math.abs((byRuntime[0].durationSec || 1e6) - target.durationSec) > 8) {
-        return null;
-      }
-      return byRuntime[0].track;
-    }
+    if (!canonical) return null;
     matches = [canonical];
   }
 
