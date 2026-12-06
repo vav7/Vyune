@@ -607,13 +607,31 @@ export async function trackMusicVideo({ title, artist }) {
   return videos?.[0] || null;
 }
 
-/** The artist page for a name, or null when Apple has no exact match. */
-async function findArtistPage(name) {
+/** The artist page for a name, using Apple Music's Catalog API first (avoids iTunes 403 throttling). */
+async function findArtistPage(name, tokenPromise) {
   const key = normalizeName(name);
   if (!key) return null;
+
+  const token = await (tokenPromise || appleCatalogToken());
+  if (token) {
+    try {
+      const searchUrl = new URL(`${APPLE_CATALOG}/${APPLE_STOREFRONT}/search`);
+      searchUrl.searchParams.set('term', name);
+      searchUrl.searchParams.set('types', 'artists');
+      searchUrl.searchParams.set('limit', '8');
+      const body = await appleCatalogGet(searchUrl.href, token);
+      for (const a of body?.results?.artists?.data || []) {
+        if (normalizeName(a?.attributes?.name) !== key) continue;
+        const link = String(a?.attributes?.url || '').split('?')[0];
+        if (link) return { link, id: a.id || null };
+        if (a.id) return { link: `https://music.apple.com/${APPLE_STOREFRONT}/artist/${a.id}`, id: a.id };
+      }
+    } catch {}
+  }
+
   const res = await safeFetch(
     `https://itunes.apple.com/search?term=${encodeURIComponent(name)}&entity=musicArtist&limit=8`,
-    { timeout: 7000 },
+    { timeout: 7000, headers: { 'User-Agent': UA } },
   );
   if (!res) throw new Error('Apple artist lookup timed out');
   if (!res.ok) {
@@ -624,8 +642,6 @@ async function findArtistPage(name) {
   const results = Array.isArray(body?.results) ? body.results : [];
   for (const r of results) {
     if (normalizeName(r?.artistName) !== key) continue;
-    // The link carries the artist's slug; the bare id answers with a redirect
-    // to it, one more round trip for the same page.
     const link = String(r.artistLinkUrl || '').split('?')[0];
     if (link) return { link, id: r.artistId || null };
     if (r.artistId) return { link: `https://music.apple.com/us/artist/${r.artistId}`, id: r.artistId };
@@ -645,10 +661,9 @@ export async function warmAppleCatalog() {
 
 /** The whole lookup, from a name to the banner's parts. */
 async function lookup(name) {
-  // The catalog token is fetched while Apple's search answers, so the two
-  // slow halves of this lookup happen at the same time rather than in turn.
+  // The catalog token is fetched once and reused across both artist search and hero lookup.
   const tokenPromise = appleCatalogToken();
-  const page = await findArtistPage(name);
+  const page = await findArtistPage(name, tokenPromise);
   if (!page) return null;
 
   // Apple's catalogue API answers with three kilobytes of JSON, and the
