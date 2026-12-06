@@ -68,40 +68,47 @@ export function Artwork(props: ArtworkProps) {
     const add = (url?: string | null) => {
       if (url && !out.includes(url)) out.push(url);
     };
+    const addWithProxy = (url?: string | null) => {
+      if (!url) return;
+      add(url);
+      if (/^https?:\/\//i.test(url)) {
+        add(`/api/img?url=${encodeURIComponent(url)}`);
+      }
+    };
 
     // 1. Instant cached studio artwork if available
     const hit = cachedArt();
     if (hit) {
-      add(hit);
+      addWithProxy(hit);
     }
 
     // 2. High-res catalogue studio artwork lookup takes priority over video stills
     if (catalogArtwork.data?.thumb) {
-      add(catalogArtwork.data.thumb);
+      addWithProxy(catalogArtwork.data.thumb);
       if (props.track && !isVideoThumbnail(catalogArtwork.data.thumb)) {
         setCachedArtwork(props.track, catalogArtwork.data.thumb);
       }
     }
     if (props.candidates) {
-      props.candidates.forEach(add);
+      props.candidates.forEach(addWithProxy);
       return out;
     }
     // Track's own artwork always takes priority over ambient list fallback
-    add(props.src);
-    add(props.track?.thumb);
+    addWithProxy(props.src);
+    addWithProxy(props.track?.thumb);
     if (props.track && props.track.thumb && !isVideoThumbnail(props.track.thumb)) {
       setCachedArtwork(props.track, props.track.thumb);
     }
     // Ambient fallback (e.g. album sleeve) only when track has no artwork or if it fails
-    add(props.fallbackSrc);
+    addWithProxy(props.fallbackSrc);
 
     return out;
   });
 
-  // A different picture reusing this instance starts over on its own chain.
+  // A different picture (or newly arrived catalog artwork) reusing this instance resets its fallback state.
   createEffect(
     on(
-      () => chain()[0] ?? null,
+      () => `${props.track?.id || ''}|${props.src || ''}|${chain()[0] ?? ''}|${catalogArtwork.data?.thumb || ''}`,
       () => {
         setAttempt(0);
         setBroken(false);
@@ -113,7 +120,9 @@ export function Artwork(props: ArtworkProps) {
   const url = () => chain()[Math.min(attempt(), Math.max(0, chain().length - 1))] ?? null;
   const sized = () => {
     const value = url();
-    return value ? sizedArtwork(value, props.displayWidth, props.aspect ?? 1) : null;
+    if (!value) return null;
+    if (value.startsWith('/api/img?')) return value;
+    return sizedArtwork(value, props.displayWidth, props.aspect ?? 1);
   };
 
   return (
