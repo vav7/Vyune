@@ -5,7 +5,7 @@
     "": {
       "name": "vyune-player",
       "dependencies": {
-        "@distube/ytdl-core": "5.2.1",
+        "@distube/ytdl-core": "5.2.2",
         "@xmldom/xmldom": "^0.9.12",
         "crypto-js": "^4.2.0",
         "hono": "^4.13.16",
@@ -116,7 +116,7 @@
 
     "@csstools/css-tokenizer": ["@csstools/css-tokenizer@4.0.3", "", {}, "sha512-gdkFe/Z4KU1q8Y5S3GYScXGcOnO56dgWwIs5+97Ij1VIKISItOIUlCXUq4VLbdnRclF+SSQ49sLsn3KeV111AA=="],
 
-    "@distube/ytdl-core": ["@distube/ytdl-core@5.2.1", "", { "dependencies": { "bgutils-js": "^4.0.3", "googlevideo": "^5.0.0", "jsdom": "^30.1.3", "meriyah": "^7.4.0" } }, "sha512-RE2xiQQVd9MoMIAGJ1sqphXrJmB6+xSfZcQR91qSVE+R0ew/inGtXtmI19ZFp0e70B4IRKlKwdx4oDXVppun8w=="],
+    "@distube/ytdl-core": ["@distube/ytdl-core@5.2.2", "", { "dependencies": { "bgutils-js": "^4.0.3", "googlevideo": "^5.0.0", "jsdom": "^30.1.3", "meriyah": "^7.4.0" } }, "sha512-fSd19f9r9X9JslTaso8RkAeKRBwBda1ODq0Lqn5T3xP3g6jGGOmsHj6LE6DNCRlpJWwtOKodAZnhUqnSCYQPEg=="],
 
     "@exodus/bytes": ["@exodus/bytes@1.16.0", "", { "peerDependencies": { "@noble/hashes": "^1.8.0 || ^2.0.0" }, "optionalPeers": ["@noble/hashes"] }, "sha512-IcpW84uEn3N7ETtNZMlxKhfl6Pec8rUNGOTBtWbK1FKhJxIFAptZyVrvVRVBimAJxJCgc3PxepxkdWWG4DVzfA=="],
 

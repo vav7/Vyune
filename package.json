@@ -21,7 +21,7 @@
   },
   "license": "GPL-3.0-or-later",
   "dependencies": {
-    "@distube/ytdl-core": "5.2.1",
+    "@distube/ytdl-core": "5.2.2",
     "@xmldom/xmldom": "^0.9.12",
     "crypto-js": "^4.2.0",
     "hono": "^4.13.16",

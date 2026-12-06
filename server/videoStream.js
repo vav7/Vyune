@@ -144,7 +144,7 @@ async function resolveFastVideoEntry(videoId, refresh = false) {
   }
 }
 
-async function resolveYtdlVideoEntry(videoId, refresh = false) {
+async function resolveYtdlVideoEntry(videoId, refresh = false, skipFast = false) {
   const now = Date.now();
   if (refresh) {
     videoFormatCache.delete(videoId);
@@ -154,12 +154,35 @@ async function resolveYtdlVideoEntry(videoId, refresh = false) {
     return existing;
   }
 
-  const fastEntry = await resolveFastVideoEntry(videoId, refresh);
-  if (fastEntry) {
-    videoFormatCache.set(videoId, fastEntry);
-    return fastEntry;
+  if (!skipFast) {
+    const fastEntry = await resolveFastVideoEntry(videoId, refresh);
+    if (fastEntry) {
+      videoFormatCache.set(videoId, fastEntry);
+      return fastEntry;
+    }
   }
-  return null;
+
+  try {
+    const ytdl = await getYtdl();
+    const info = await ytdl.getInfo(`https://www.youtube.com/watch?v=${videoId}`);
+    const videoFormats = (info.formats || []).filter(
+      (f) => f.hasVideo && (f.container === 'mp4' || f.container === 'webm')
+    );
+    if (!videoFormats.length) return null;
+
+    const chosen = pickBestVideoFormat(videoFormats);
+    if (!chosen) return null;
+    const entry = {
+      info,
+      format: chosen,
+      expiresAt: now + 4 * 3600_000,
+    };
+    videoFormatCache.set(videoId, entry);
+    return entry;
+  } catch (err) {
+    console.warn(`[videoStream] ytdl.getInfo failed for ${videoId}:`, err?.message || err);
+    return null;
+  }
 }
 
 /**
@@ -289,7 +312,8 @@ export async function proxyVideoStream(videoId, rangeHeader, method = 'GET', sig
       if (signal?.aborted) throw err;
       console.warn(`[videoStream] download error for ${videoId} (attempt ${attempt + 1}):`, err?.message || err);
       if (attempt === 0) {
-        cached = await resolveYtdlVideoEntry(videoId, true);
+        const skipFast = Boolean(cached.directUrl);
+        cached = await resolveYtdlVideoEntry(videoId, true, skipFast);
         if (!cached?.format || (!cached.directUrl && !cached.info)) break;
       }
     }
