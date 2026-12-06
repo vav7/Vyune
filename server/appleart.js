@@ -226,7 +226,15 @@ export async function appleCatalogGet(url, token) {
   return response?.ok ? response.json().catch(() => null) : null;
 }
 
-const motionTitleKey = (value) => normalizeName(String(value || '').replace(/\((?:from|feat\.?|ft\.?|with|official|audio|video|lyrics?)[^)]*\)/gi, ' '));
+const motionTitleKey = (value) =>
+  normalizeName(
+    String(value || '')
+      .replace(
+        /\((?:from|feat\.?|ft\.?|with|official|audio|video|lyrics?|deluxe|expanded|remaster(?:ed)?|anniversary|original\s+motion\s+picture\s+soundtrack|soundtrack|ost)[^)]*\)/gi,
+        ' ',
+      )
+      .replace(/\b(?:deluxe|expanded|remastered|edition|original\s+motion\s+picture\s+soundtrack)\b/gi, ' '),
+  );
 const motionArtists = (value) => String(value || '').split(/,|&|\bfeat(?:uring)?\.?\b/i).map(normalizeName).filter(Boolean);
 function motionMatchesArtist(wanted, found) {
   const wantedParts = motionArtists(wanted);
@@ -272,74 +280,23 @@ export async function trackMotionArt({ title, artist, album }) {
   const artistKey = normalizeName(artist);
   const albumKey = motionTitleKey(album);
   if (!titleKey || !artistKey) return null;
-  const key = `motion2:${titleKey}|${artistKey}|${albumKey}`;
+  const key = `motion3:${titleKey}|${artistKey}|${albumKey}`;
   return motionCache.resolve(key, async () => {
     const token = await appleCatalogToken();
 
-    // 1. Search for the album via iTunes Search API (which never 429 rate limits)
-    const searchTerms = [
-      album ? `${artist} ${album}` : null,
-      `${artist} ${title}`,
-      album || title,
-    ].filter(Boolean);
-
-    for (const term of searchTerms) {
-      try {
-        const itunesUrl = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=album&limit=5`;
-        const res = await safeFetch(itunesUrl, { timeout: 6000 });
-        if (!res?.ok) continue;
-        const data = await res.json().catch(() => null);
-        for (const item of data?.results || []) {
-          const albumId = item.collectionId;
-          if (!albumId) continue;
-          if (!motionMatchesArtist(artist, item.artistName)) continue;
-          const foundAlbum = motionTitleKey(item.collectionName);
-          const wantedAlbum = motionTitleKey(album);
-          if (wantedAlbum && foundAlbum && foundAlbum !== wantedAlbum && !foundAlbum.includes(wantedAlbum) && !wantedAlbum.includes(foundAlbum)) continue;
-
-          // Fetch album editorial video with Apple catalog token
-          if (token) {
-            const detail = await appleCatalogGet(`${APPLE_CATALOG}/${APPLE_STOREFRONT}/albums/${albumId}?extend=editorialVideo`, token);
-            const editorial = detail?.data?.[0]?.attributes?.editorialVideo;
-            const motion = editorialMotion(editorial);
-            if (motion) return { ...motion, album: item.collectionName || album || null };
-          }
-
-          // Fallback: check if webpage has an m3u8 stream
-          try {
-            const pageRes = await safeFetch(`https://music.apple.com/${APPLE_STOREFRONT}/album/${albumId}`, {
-              timeout: 6000,
-              headers: { 'User-Agent': UA },
-            });
-            if (pageRes?.ok) {
-              const html = await pageRes.text();
-              const m3u8Match = html.match(/https:\/\/[^"']+\.m3u8/i);
-              if (m3u8Match) {
-                return { url: m3u8Match[0], aspect: 1, album: item.collectionName || album || null };
-              }
-            }
-          } catch {
-            // ignore
-          }
-        }
-      } catch {
-        // ignore
-      }
-    }
-
-    // 2. Legacy catalog search fallback (if token is available and unblocked)
-    if (token) {
+    // 1. Direct Apple Music Catalog search (fast ~250ms when token is warmed)
+    const catalogTask = (async () => {
+      if (!token) return null;
       try {
         const term = [artist, title, album].filter(Boolean).join(' ');
         const search = new URL(`${APPLE_CATALOG}/${APPLE_STOREFRONT}/search`);
         search.searchParams.set('term', term);
-        search.searchParams.set('types', 'songs');
-        search.searchParams.set('limit', '10');
+        search.searchParams.set('types', 'songs,albums');
+        search.searchParams.set('limit', '8');
         search.searchParams.set('extend', 'editorialVideo');
         search.searchParams.set('include', 'albums');
         const body = await appleCatalogGet(search.href, token);
-        const hits = body?.results?.songs?.data || [];
-        for (const song of hits) {
+        for (const song of body?.results?.songs?.data || []) {
           const attributes = song?.attributes;
           if (!attributes || motionTitleKey(attributes.name) !== titleKey) continue;
           if (!motionMatchesArtist(artist, attributes.artistName)) continue;
@@ -351,12 +308,76 @@ export async function trackMotionArt({ title, artist, album }) {
           const motion = await fetchAlbumMotion(albumId, album || attributes.albumName, artist, token);
           if (motion) return motion;
         }
-      } catch {
-        // ignore
-      }
-    }
+        for (const alb of body?.results?.albums?.data || []) {
+          const attributes = alb?.attributes;
+          if (!attributes || !motionMatchesArtist(artist, attributes.artistName)) continue;
+          const foundAlbum = motionTitleKey(attributes.name);
+          if (albumKey && foundAlbum && foundAlbum !== albumKey && !foundAlbum.includes(albumKey) && !albumKey.includes(foundAlbum)) continue;
+          const motion = editorialMotion(attributes.editorialVideo);
+          if (motion) return { ...motion, album: attributes.name || album || null };
+        }
+      } catch {}
+      return null;
+    })();
 
-    return null;
+    // 2. Parallel iTunes Search API album lookup + editorialVideo fetch
+    const itunesTask = (async () => {
+      const searchTerms = [
+        album ? `${artist} ${album}` : null,
+        `${artist} ${title}`,
+      ].filter(Boolean);
+      const searches = await Promise.all(
+        searchTerms.map((term) =>
+          safeFetch(`https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=album&limit=4`, { timeout: 3500 })
+            .then((r) => (r?.ok ? r.json().catch(() => null) : null))
+            .catch(() => null),
+        ),
+      );
+      const seenIds = new Set();
+      const candidates = [];
+      for (const data of searches) {
+        for (const item of data?.results || []) {
+          const albumId = item.collectionId;
+          if (!albumId || seenIds.has(albumId)) continue;
+          seenIds.add(albumId);
+          if (!motionMatchesArtist(artist, item.artistName)) continue;
+          const foundAlbum = motionTitleKey(item.collectionName);
+          const wantedAlbum = motionTitleKey(album);
+          if (wantedAlbum && foundAlbum && foundAlbum !== wantedAlbum && !foundAlbum.includes(wantedAlbum) && !wantedAlbum.includes(foundAlbum)) continue;
+          candidates.push(item);
+        }
+      }
+      if (!candidates.length) return null;
+      const checks = await Promise.all(
+        candidates.slice(0, 3).map(async (item) => {
+          const albumId = item.collectionId;
+          if (token) {
+            const detail = await appleCatalogGet(`${APPLE_CATALOG}/${APPLE_STOREFRONT}/albums/${albumId}?extend=editorialVideo`, token);
+            const motion = editorialMotion(detail?.data?.[0]?.attributes?.editorialVideo);
+            if (motion) return { ...motion, album: item.collectionName || album || null };
+          }
+          try {
+            const pageRes = await safeFetch(`https://music.apple.com/${APPLE_STOREFRONT}/album/${albumId}`, {
+              timeout: 3500,
+              headers: { 'User-Agent': UA },
+            });
+            if (pageRes?.ok) {
+              const html = await pageRes.text();
+              const m3u8Match = html.match(/https:\/\/[^"']+\.m3u8/i);
+              if (m3u8Match) return { url: m3u8Match[0], aspect: 1, album: item.collectionName || album || null };
+            }
+          } catch {}
+          return null;
+        }),
+      );
+      return checks.find(Boolean) || null;
+    })();
+
+    const winner = await Promise.any([
+      catalogTask.then((r) => (r ? r : Promise.reject(new Error('no_cat')))),
+      itunesTask.then((r) => (r ? r : Promise.reject(new Error('no_it')))),
+    ]).catch(() => null);
+    return winner;
   });
 }
 

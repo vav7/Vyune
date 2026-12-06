@@ -29,7 +29,7 @@ import { identify } from './identify.js';
 import { registerProxies, streamMedia } from './proxy.js';
 import { globalTopTracks, globalChartPlaylists } from './globalcharts.js';
 import { spotifyTrack } from './spotify.js';
-import { artistArt, trackMotionArt, warmAppleCatalog, appleCuratedPlaylists, appleChartSongs, appleNewAlbums, appleAlbumPage, appleCatalogToken, appleCatalogGet } from './appleart.js';
+import { artistArt, trackMotionArt, trackMusicVideos, warmAppleCatalog, appleCuratedPlaylists, appleChartSongs, appleNewAlbums, appleAlbumPage, appleCatalogToken, appleCatalogGet } from './appleart.js';
 import { ranked as rankRecordings, score as scoreRecording, toMatchCandidate } from './match.js';
 import { saavnPlaylist } from './feeds.js';
 import { cleanTitle } from './lyrics/text.js';
@@ -915,10 +915,11 @@ app.get('/api/artist-images', async (c) => {
   return c.json({ images: images || [] });
 });
 
-/** Apple album motion for the full-screen player; null is a normal no-canvas result. */
+/** Apple album motion for the full-screen player; falls back to 30s Apple MV preview when no motion art exists. */
 app.get('/api/apple-motion', async (c) => {
   let title = String(c.req.query('title') || '').trim();
   let artist = String(c.req.query('artist') || '').trim();
+  const artistsParam = String(c.req.query('artists') || '').trim();
   const channel = String(c.req.query('channel') || '').trim();
   const album = String(c.req.query('album') || '').trim();
   if (!artist && channel) artist = channel.replace(/\s*[-–|]\s*(?:topic|vevo)\s*$/i, '').trim();
@@ -928,8 +929,26 @@ app.get('/api/apple-motion', async (c) => {
     title = parts.slice(1).join(' - ').trim();
   }
   if (!title) return c.json({ error: 'title required' }, 400);
-  const art = await trackMotionArt({ title, artist, album }).catch(() => null);
-  return c.json({ ...(art || { url: null, aspect: null }), mv: null, mvs: [] });
+  const artistList = artistsParam
+    ? artistsParam.split('|').map((s) => s.trim()).filter(Boolean)
+    : artist
+      ? [artist]
+      : [];
+  const [art, mvs] = await Promise.all([
+    withTimeout(trackMotionArt({ title, artist, album }).catch(() => null), 4500, null),
+    withTimeout(trackMusicVideos({ title, artists: artistList, album, channel }).catch(() => []), 4500, []),
+  ]);
+  const mvList = Array.isArray(mvs) ? mvs : [];
+  const primaryMv = mvList[0] || null;
+  if (art?.url) {
+    return c.json({ ...art, mv: primaryMv, mvs: mvList });
+  }
+  return c.json({
+    url: null,
+    aspect: primaryMv ? 1 : null,
+    mv: primaryMv,
+    mvs: mvList,
+  });
 });
 
 
