@@ -208,7 +208,10 @@ export async function appleCatalogToken() {
   return catalogTokenRequest;
 }
 
+let ampRateLimitedUntil = 0;
+
 export async function appleCatalogGet(url, token) {
+  if (Date.now() < ampRateLimitedUntil) return null;
   const response = await safeFetch(url, {
     timeout: 9000,
     headers: {
@@ -222,6 +225,8 @@ export async function appleCatalogGet(url, token) {
   if (response?.status === 401) {
     catalogToken = null;
     catalogTokenExpiry = 0;
+  } else if (response?.status === 429) {
+    ampRateLimitedUntil = Date.now() + 60_000;
   }
   return response?.ok ? response.json().catch(() => null) : null;
 }
@@ -377,7 +382,41 @@ export async function trackMotionArt({ title, artist, album }) {
       catalogTask.then((r) => (r ? r : Promise.reject(new Error('no_cat')))),
       itunesTask.then((r) => (r ? r : Promise.reject(new Error('no_it')))),
     ]).catch(() => null);
-    return winner;
+    if (winner) return winner;
+
+    // 3. Direct music.apple.com web page fallback (unaffected by amp-api 429 / itunes 403)
+    try {
+      const term = [artist, album || title].filter(Boolean).join(' ');
+      const searchRes = await safeFetch(
+        `https://music.apple.com/${APPLE_STOREFRONT}/search?term=${encodeURIComponent(term)}`,
+        { timeout: 4500, headers: { 'User-Agent': UA } },
+      );
+      if (searchRes?.ok) {
+        const html = await searchRes.text();
+        const albumLinks = [
+          ...new Set(
+            (html.match(new RegExp(`https://music\\.apple\\.com/${APPLE_STOREFRONT}/album/[^"'\\s\\\\?]+`, 'g')) || [])
+              .map((u) => u.split('?')[0]),
+          ),
+        ].slice(0, 3);
+        const pages = await Promise.all(
+          albumLinks.map(async (link) => {
+            const r = await safeFetch(link, { timeout: 4500, headers: { 'User-Agent': UA } });
+            if (!r?.ok) return null;
+            const pageHtml = await r.text();
+            const ogTitle = (pageHtml.match(/<meta[^>]+property="og:title"[^>]+content="([^"]+)"/i)?.[1] || '').trim();
+            if (ogTitle && !motionMatchesArtist(artist, ogTitle)) return null;
+            const m3u8 = pageHtml.match(/https:\/\/mvod\.itunes\.apple\.com\/[^"'\s\\]+\.m3u8/i)?.[0];
+            if (!m3u8) return null;
+            return { url: m3u8, aspect: 1, album: album || null };
+          }),
+        );
+        const hit = pages.find(Boolean);
+        if (hit) return hit;
+      }
+    } catch {}
+
+    return null;
   });
 }
 
