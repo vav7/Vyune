@@ -59,6 +59,115 @@ export async function resolveDistubeAudioStream(videoId, preferOpus = false) {
   }
 }
 
+const FAST_VIDEO_CLIENTS = [
+  {
+    name: 'IOS',
+    id: '5',
+    version: '20.10.4',
+    ua: 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+  },
+  {
+    name: 'VISIONOS',
+    id: '82',
+    version: '1.02',
+    ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+  },
+  {
+    name: 'ANDROID',
+    id: '3',
+    version: '20.10.38',
+    ua: 'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip',
+  },
+];
+
+function pickBestVideoFormat(videoFormats) {
+  if (!videoFormats?.length) return null;
+  const isAv1 = (f) => /av01/i.test(f.codecs || f.mimeType || '');
+  const nonAv1 = videoFormats.some((f) => !isAv1(f) && (f.height || 0) >= 480)
+    ? videoFormats.filter((f) => !isAv1(f))
+    : videoFormats;
+  const hd = nonAv1.filter((f) => (f.height || 0) <= 1080 && (f.height || 0) >= 480);
+  const pool = hd.length > 0 ? hd : nonAv1;
+
+  return [...pool].sort((a, b) => {
+    const avcA = /avc1|h264/i.test(a.codecs || a.mimeType || '');
+    const avcB = /avc1|h264/i.test(b.codecs || b.mimeType || '');
+    if (avcA !== avcB) return avcA ? -1 : 1;
+    const hA = Math.min(a.height || 0, 1080);
+    const hB = Math.min(b.height || 0, 1080);
+    if (hA !== hB) return hB - hA;
+    const mp4A = /mp4/i.test(a.container || a.mimeType || '');
+    const mp4B = /mp4/i.test(b.container || b.mimeType || '');
+    if (mp4A !== mp4B) return mp4A ? -1 : 1;
+    return (b.bitrate || 0) - (a.bitrate || 0);
+  })[0];
+}
+
+async function resolveFastVideoEntry(videoId) {
+  try {
+    const { getVisitorData } = await import('./yt.js');
+    const visitorData = await getVisitorData().catch(() => '');
+
+    const tryClient = async (client) => {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 3500);
+      try {
+        const headers = {
+          'Content-Type': 'application/json',
+          'X-Youtube-Client-Name': client.id,
+          'X-Youtube-Client-Version': client.version,
+          'User-Agent': client.ua,
+        };
+        if (visitorData) headers['X-Goog-Visitor-Id'] = visitorData;
+        const res = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            context: {
+              client: {
+                clientName: client.name,
+                clientVersion: client.version,
+                hl: 'en',
+                gl: 'US',
+                ...(visitorData ? { visitorData } : {}),
+              },
+            },
+            videoId,
+          }),
+          signal: ctrl.signal,
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const d = await res.json();
+        if (d.playabilityStatus?.status !== 'OK') throw new Error(d.playabilityStatus?.status || 'UNPLAYABLE');
+        const adaptive = (d.streamingData?.adaptiveFormats || []).filter(
+          (f) => f.url && f.mimeType?.includes('video'),
+        );
+        const muxed = (d.streamingData?.formats || []).filter(
+          (f) => f.url && f.mimeType?.includes('video'),
+        );
+        const chosen = pickBestVideoFormat(adaptive.length ? adaptive : muxed);
+        if (!chosen?.url) throw new Error('No video format');
+        return {
+          directUrl: chosen.url,
+          ua: client.ua,
+          format: {
+            mimeType: chosen.mimeType,
+            container: /webm/i.test(chosen.mimeType || '') ? 'webm' : 'mp4',
+            contentLength: chosen.contentLength || null,
+          },
+          expiresAt: Date.now() + 3 * 3600_000,
+        };
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    return await Promise.any(FAST_VIDEO_CLIENTS.map(tryClient)).catch(() => null);
+  } catch {
+    return null;
+  }
+}
+
 async function resolveYtdlVideoEntry(videoId, refresh = false) {
   const now = Date.now();
   if (refresh) {
@@ -69,6 +178,12 @@ async function resolveYtdlVideoEntry(videoId, refresh = false) {
     return existing;
   }
 
+  const fastEntry = await resolveFastVideoEntry(videoId);
+  if (fastEntry) {
+    videoFormatCache.set(videoId, fastEntry);
+    return fastEntry;
+  }
+
   try {
     const ytdl = await getYtdl();
     const info = await ytdl.getInfo(`https://www.youtube.com/watch?v=${videoId}`);
@@ -77,26 +192,7 @@ async function resolveYtdlVideoEntry(videoId, refresh = false) {
     );
     if (!videoFormats.length) return null;
 
-    const isAv1 = (f) => /av01/i.test(f.codecs || f.mimeType || '');
-    const nonAv1 = videoFormats.some((f) => !isAv1(f) && (f.height || 0) >= 480)
-      ? videoFormats.filter((f) => !isAv1(f))
-      : videoFormats;
-    const hd = nonAv1.filter((f) => (f.height || 0) <= 1080 && (f.height || 0) >= 480);
-    const pool = hd.length > 0 ? hd : nonAv1;
-
-    const chosen = [...pool].sort((a, b) => {
-      const avcA = /avc1|h264/i.test(a.codecs || a.mimeType || '');
-      const avcB = /avc1|h264/i.test(b.codecs || b.mimeType || '');
-      if (avcA !== avcB) return avcA ? -1 : 1;
-      const hA = Math.min(a.height || 0, 1080);
-      const hB = Math.min(b.height || 0, 1080);
-      if (hA !== hB) return hB - hA;
-      const mp4A = /mp4/i.test(a.container || a.mimeType || '');
-      const mp4B = /mp4/i.test(b.container || b.mimeType || '');
-      if (mp4A !== mp4B) return mp4A ? -1 : 1;
-      return (b.bitrate || 0) - (a.bitrate || 0);
-    })[0];
-
+    const chosen = pickBestVideoFormat(videoFormats);
     if (!chosen) return null;
     const entry = {
       info,
@@ -125,7 +221,7 @@ export async function proxyVideoStream(videoId, rangeHeader, method = 'GET', sig
   }
 
   let cached = await resolveYtdlVideoEntry(videoId, refresh);
-  if (!cached?.info || !cached?.format) {
+  if (!cached?.format || (!cached.directUrl && !cached.info)) {
     return new Response(JSON.stringify({ error: 'no_video_format' }), { status: 404 });
   }
 
@@ -185,6 +281,18 @@ export async function proxyVideoStream(videoId, rangeHeader, method = 'GET', sig
 
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
+      if (cached.directUrl) {
+        const upHeaders = { 'User-Agent': cached.ua || 'Mozilla/5.0' };
+        if (actualEnd !== undefined) upHeaders.Range = `bytes=${start}-${actualEnd}`;
+        else if (isRange) upHeaders.Range = `bytes=${start}-`;
+        const up = await fetch(cached.directUrl, { headers: upHeaders, signal });
+        if (!up.ok || !up.body) throw new Error(`Upstream HTTP ${up.status}`);
+        return new Response(up.body, {
+          status: isRange ? 206 : 200,
+          headers: resHeaders,
+        });
+      }
+
       const ytdl = await getYtdl();
       const nodeStream = await ytdl.download(cached.info, {
         format: cached.format,
@@ -217,10 +325,10 @@ export async function proxyVideoStream(videoId, rangeHeader, method = 'GET', sig
       });
     } catch (err) {
       if (signal?.aborted) throw err;
-      console.warn(`[videoStream] ytdl.download error for ${videoId} (attempt ${attempt + 1}):`, err?.message || err);
+      console.warn(`[videoStream] download error for ${videoId} (attempt ${attempt + 1}):`, err?.message || err);
       if (attempt === 0) {
         cached = await resolveYtdlVideoEntry(videoId, true);
-        if (!cached?.info || !cached?.format) break;
+        if (!cached?.format || (!cached.directUrl && !cached.info)) break;
       }
     }
   }
