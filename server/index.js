@@ -590,14 +590,14 @@ const part = (promise, fallback, timeoutMs = 5_000) => withTimeout(Promise.resol
 
 async function buildHome() {
   const [appleSongs, appleAlbums, ytAlbums, global, genres, curated, charts, applePlaylists] = await Promise.all([
-    part(appleChartSongs(20), [], 4_000),
-    part(appleNewAlbums(16), [], 4_000),
-    part(yt.newReleasesAlbums(16), [], 4_000),
-    part(globalTopTracks(20), [], 4_000),
-    part(genreCache.resolve('genres', () => yt.genreCategories()), null, 4_000),
-    part(curatedHome(), null, 4_000),
-    part(chartsCache.resolve('charts', () => yt.chartsContent()), null, 4_000),
-    part(appleCuratedPlaylists(), [], 4_000),
+    part(appleChartSongs(20), [], 6_500),
+    part(appleNewAlbums(16), [], 6_500),
+    part(yt.newReleasesAlbums(16), [], 5_000),
+    part(globalTopTracks(20), [], 5_000),
+    part(genreCache.resolve('genres', () => yt.genreCategories()), null, 5_000),
+    part(curatedHome(), null, 5_000),
+    part(chartsCache.resolve('charts', () => yt.chartsContent()), null, 5_000),
+    part(appleCuratedPlaylists(), [], 6_500),
   ]);
   const primaryTracks = (appleSongs && appleSongs.length > 0)
     ? appleSongs
@@ -625,7 +625,23 @@ async function buildHome() {
   return empty ? null : out; // nothing at all is a miss, not an answer to keep
 }
 
-app.get('/api/home', async (c) => c.json((await homeCache.resolve('home:v3', buildHome)) || { charts: { tracks: [], items: [] }, global: { tracks: [] }, newReleases: [], genres: { categories: [] }, curated: { rows: [] }, apple: { playlists: [] } }));
+app.get('/api/home', async (c) => {
+  const data = await homeCache.resolve(
+    'home:v3',
+    buildHome,
+    (v) => (v && (!v.apple?.playlists?.length || !v.newReleases?.length) ? 30_000 : 10 * 60_000),
+  );
+  return c.json(
+    data || {
+      charts: { tracks: [], items: [] },
+      global: { tracks: [] },
+      newReleases: [],
+      genres: { categories: [] },
+      curated: { rows: [] },
+      apple: { playlists: [] },
+    },
+  );
+});
 
 app.get('/api/playlist', async (c) => {
   const id = String(c.req.query('id') || '');
@@ -1068,7 +1084,8 @@ warmAppleCatalog().catch(() => {});
 // receives an instantaneous (<5ms) response from in-memory cache without waiting.
 (async () => {
   try {
-    const homeData = await homeCache.resolve('home', buildHome);
+    await warmAppleCatalog().catch(() => {});
+    const homeData = await homeCache.resolve('home:v3', buildHome);
     const topPlaylists = (homeData?.curated?.rows || [])
       .flatMap((r) => r.items || [])
       .slice(0, 32);
