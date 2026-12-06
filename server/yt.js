@@ -1953,12 +1953,18 @@ export async function resolveStream(videoId, { skipClients = [], preferOpus = fa
   if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return null;
   if (wrapper === 'yt-dlp') return resolveWithYtDlp(videoId);
 
-  // Fast tokenless InnerTube audio resolver (VISIONOS primary, youtubei.js VISIONOS/IOS fallback).
+  // Fast tokenless InnerTube audio resolver with multi-fallback cascade:
+  // 1) VISIONOS direct, 2) youtubei.js VISIONOS/IOS, 3) Piped/Invidious, 4) yt-dlp.
   const fast = await resolveFastAudio(videoId, preferOpus).catch(() => null);
   if (fast?.url) return fast;
 
-  const fallback = await resolveYoutubeJsFallbackAudio(videoId, preferOpus).catch(() => null);
-  return fallback?.url ? fallback : null;
+  const ytjs = await resolveYoutubeJsFallbackAudio(videoId, preferOpus).catch(() => null);
+  if (ytjs?.url) return ytjs;
+
+  const opened = await openStream(videoId).catch(() => null);
+  if (opened?.url) return { ...opened, client: 'OPEN_STREAM' };
+
+  return await resolveWithYtDlp(videoId).catch(() => null);
 }
 
 const videoMetaCache = new Map();
@@ -2541,7 +2547,7 @@ export async function resolveVideoStream(videoId, { refresh = false } = {}) {
 
   const yt = await getYT();
 
-  // 1. Instant Fast Path: Direct IOS /player call (Returns direct unencrypted 1080p/720p H.264 MP4 in ~300ms)
+  // Only use the direct unencrypted IOS /player stream (1080p/720p H.264 MP4).
   try {
     const raw = await withTimeout(yt.actions.execute('/player', { videoId, client: 'IOS' }), 5000, null);
     const adaptive = raw?.data?.streamingData?.adaptiveFormats || [];
@@ -2570,98 +2576,6 @@ export async function resolveVideoStream(videoId, { refresh = false } = {}) {
         videoMetaCache.set(videoId, meta);
         return meta;
       }
-    }
-  } catch {}
-
-  const clients = ['IOS', 'ANDROID'];
-
-  for (const client of clients) {
-    try {
-      const options = { client };
-      const info = await withTimeout(yt.getInfo(videoId, options), 6500, null);
-      if (!info) continue;
-
-      const adaptive = info.streaming_data?.adaptive_formats || [];
-      const vFormats = adaptive.filter(
-        (f) => f.has_video && (/mp4/i.test(f.mime_type || '') || /webm/i.test(f.mime_type || ''))
-      );
-      if (!vFormats.length) continue;
-
-      // Prioritize optimal fluid HD (1080p -> 720p) in H.264 MP4 for instant start and GPU hardware acceleration.
-      // Avoid massive 4K/8K AV1 streams that cause buffering stalls and frame drops in browsers.
-      const rankHeight = (h) => (h === 1080 ? 4 : h === 720 ? 3 : h > 1080 ? 2 : h >= 480 ? 1 : 0);
-      const sorted = [...vFormats].sort((a, b) => {
-        const isAvc1A = /avc1/i.test(a.mime_type || '');
-        const isAvc1B = /avc1/i.test(b.mime_type || '');
-        if (isAvc1A !== isAvc1B) return isAvc1A ? -1 : 1;
-
-        const hA = a.height || 0;
-        const hB = b.height || 0;
-        const rA = rankHeight(hA);
-        const rB = rankHeight(hB);
-        if (rA !== rB) return rB - rA;
-
-        const isMp4A = /mp4/i.test(a.mime_type || '');
-        const isMp4B = /mp4/i.test(b.mime_type || '');
-        if (isMp4A !== isMp4B) return isMp4A ? -1 : 1;
-        return (b.bitrate || 0) - (a.bitrate || 0);
-      });
-
-      const chosen = sorted[0];
-
-      if (!chosen) continue;
-
-      let url = chosen.url || null;
-      if (!url && typeof chosen.decipher === 'function') {
-        try {
-          url = await chosen.decipher(yt.session.player);
-        } catch {
-          url = null;
-        }
-      }
-
-      if (!url || typeof url !== 'string') continue;
-
-      const meta = {
-        videoId,
-        url,
-        mime: chosen.mime_type?.split(';')[0] || 'video/mp4',
-        contentLength: Number(chosen.content_length) || null,
-        width: chosen.width || 1280,
-        height: chosen.height || 720,
-        quality: chosen.quality_label || `${chosen.height}p`,
-        expiresAt: now + 3 * 3600_000,
-      };
-
-      videoMetaCache.set(videoId, meta);
-      return meta;
-    } catch {
-      // try next client
-    }
-  }
-
-  // Fallback: yt-dlp if installed on host
-  try {
-    const bin = ytDlpExecutable();
-    const { stdout } = await execFile(bin, [
-      '-g',
-      '-f', 'bestvideo[ext=mp4][height<=1080]/bestvideo[height<=1080]/bestvideo',
-      `https://www.youtube.com/watch?v=${videoId}`,
-    ], { timeout: 12000 });
-    const url = stdout.trim().split('\n')[0];
-    if (url && /^https?:\/\//i.test(url)) {
-      const meta = {
-        videoId,
-        url,
-        mime: 'video/mp4',
-        contentLength: null,
-        width: 1280,
-        height: 720,
-        quality: '720p',
-        expiresAt: now + 2 * 3600_000,
-      };
-      videoMetaCache.set(videoId, meta);
-      return meta;
     }
   } catch {}
 

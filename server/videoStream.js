@@ -159,28 +159,7 @@ async function resolveYtdlVideoEntry(videoId, refresh = false) {
     videoFormatCache.set(videoId, fastEntry);
     return fastEntry;
   }
-
-  try {
-    const ytdl = await getYtdl();
-    const info = await ytdl.getInfo(`https://www.youtube.com/watch?v=${videoId}`);
-    const videoFormats = (info.formats || []).filter(
-      (f) => f.hasVideo && (f.container === 'mp4' || f.container === 'webm')
-    );
-    if (!videoFormats.length) return null;
-
-    const chosen = pickBestVideoFormat(videoFormats);
-    if (!chosen) return null;
-    const entry = {
-      info,
-      format: chosen,
-      expiresAt: now + 4 * 3600_000,
-    };
-    videoFormatCache.set(videoId, entry);
-    return entry;
-  } catch (err) {
-    console.warn(`[videoStream] ytdl.getInfo failed for ${videoId}:`, err?.message || err);
-    return null;
-  }
+  return null;
 }
 
 /**
