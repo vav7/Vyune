@@ -6,8 +6,7 @@
  *  - search suggestions (autocomplete)
  *  - official Moods & Genres categories + their curated playlists
  *  - charts, playlists, up-next radio
- *  - stream URL resolution through YouTube.js, a multi-client cascade
- *    (WEB → ANDROID → IOS → TVHTML5 → MWEB), and bundled yt-dlp fallback.
+ *  - stream URL resolution through YouTube.js, VISIONOS/IOS, and Piped/Invidious.
  *
  * Everything upstream can fail; nothing here throws — callers get null/[].
  */
@@ -16,27 +15,9 @@ import { openStream } from './openstreams.js';
 import { isBlacklisted, searchableTitle } from './match.js';
 import { Innertube, Platform, UniversalCache } from 'youtubei.js';
 import { safeFetch, withTimeout } from './cache.js';
-import { execFile as execute } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { existsSync } from 'node:fs';
-import { promisify } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
-
-const execFile = promisify(execute);
-const ytDirectory = path.dirname(fileURLToPath(import.meta.url));
-
-function ytDlpExecutable() {
-  const configured = process.env.YT_DLP_PATH?.trim();
-  const configuredIsPath = !!configured && (path.isAbsolute(configured) || /[\\/]/.test(configured));
-  if (configuredIsPath) return path.resolve(process.cwd(), configured);
-  const bundled = [
-    path.resolve(ytDirectory, '../.tools/yt-dlp.exe'),
-    path.resolve(process.cwd(), '.tools/yt-dlp.exe'),
-    path.resolve(process.cwd(), '../../.tools/yt-dlp.exe'),
-  ].find(existsSync);
-  return bundled || configured || 'yt-dlp';
-}
 
 /**
  * The search filter that asks YouTube Music for one kind of result.
@@ -1641,66 +1622,6 @@ export function resetSession() {
  * Tries each client until one returns playable streaming data.
  * @returns {{url:string, mime?:string, bitrate?:number, client:string}|null}
  */
-// The route order is Saavn, then YouTube's normal clients, then yt-dlp as the last resort.
-// yt-dlp is a whole process per call, so only two run at once (a queued
-// pre-fetch must never starve the search or the song being played), and a
-// missing binary is forgotten after five minutes, not for the life of the server.
-const YTDLP_MAX = 2;
-let ytDlpRunning = 0;
-const ytDlpWaiting = [];
-let ytDlpMissingUntil = 0;
-const ytDlpInflight = new Map();
-
-async function withYtDlpSlot(task) {
-  if (ytDlpRunning >= YTDLP_MAX) await new Promise((resolve) => ytDlpWaiting.push(resolve));
-  ytDlpRunning += 1;
-  try {
-    return await task();
-  } finally {
-    ytDlpRunning -= 1;
-    ytDlpWaiting.shift()?.();
-  }
-}
-
-function resolveWithYtDlp(videoId) {
-  if (Date.now() < ytDlpMissingUntil) return Promise.resolve(null);
-  const running = ytDlpInflight.get(videoId);
-  if (running) return running;
-  const task = withYtDlpSlot(() => resolveWithYtDlpOnce(videoId)).finally(() => ytDlpInflight.delete(videoId));
-  ytDlpInflight.set(videoId, task);
-  return task;
-}
-
-async function resolveWithYtDlpOnce(videoId) {
-  try {
-    const { stdout } = await execFile(ytDlpExecutable(), [
-      '--no-warnings', '--no-playlist',
-      '-f', 'bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio',
-      '--dump-single-json', '--', `https://music.youtube.com/watch?v=${videoId}`,
-    ], { timeout: 25_000, windowsHide: true, maxBuffer: 2 * 1024 * 1024 });
-    const info = JSON.parse(stdout);
-    const audioFormats = (info.formats ?? info.requested_formats ?? [info])
-      .filter((format) => format.url && format.acodec !== 'none' && (format.vcodec === 'none' || !format.vcodec))
-      .sort((a, b) => Number(b.ext === 'm4a') - Number(a.ext === 'm4a') || Number(b.abr ?? 0) - Number(a.abr ?? 0));
-    const format = audioFormats[0];
-    if (!format?.url) return null;
-    const mime = format.mime_type ?? (format.ext === 'm4a' ? 'audio/mp4' : format.ext === 'opus' || format.ext === 'webm' ? 'audio/webm' : 'audio/mpeg');
-    const expires = Number(new URL(format.url).searchParams.get('expire'));
-    return {
-      url: format.url,
-      mime,
-      bitrate: Math.round(Number(format.abr ?? 0) * 1000),
-      // Only an exact size may be used to validate proxy byte ranges.
-      contentLength: format.filesize ?? null,
-      expiresAt: Number.isFinite(expires) && expires > 0 ? expires * 1000 : Date.now() + 5 * 60_000,
-      client: 'yt-dlp',
-    };
-  } catch (err) {
-    if (err?.code === 'ENOENT') ytDlpMissingUntil = Date.now() + 5 * 60_000;
-    console.warn(`[stream] ${videoId} yt-dlp fallback failed: ${err?.message || err}`);
-    return null;
-  }
-}
 
 const FAST_CLIENTS = [
   {
@@ -1949,12 +1870,11 @@ async function resolveYoutubeJsFallbackAudio(videoId, preferOpus = false) {
   }
 }
 
-export async function resolveStream(videoId, { skipClients = [], preferOpus = false, wrapper = 'auto' } = {}) {
+export async function resolveStream(videoId, { skipClients = [], preferOpus = false } = {}) {
   if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return null;
-  if (wrapper === 'yt-dlp') return resolveWithYtDlp(videoId);
 
   // Fast tokenless InnerTube audio resolver with multi-fallback cascade:
-  // 1) VISIONOS direct, 2) youtubei.js VISIONOS/IOS, 3) Piped/Invidious, 4) yt-dlp.
+  // 1) VISIONOS direct, 2) youtubei.js VISIONOS/IOS, 3) Piped/Invidious.
   const fast = await resolveFastAudio(videoId, preferOpus).catch(() => null);
   if (fast?.url) return fast;
 
@@ -1962,9 +1882,7 @@ export async function resolveStream(videoId, { skipClients = [], preferOpus = fa
   if (ytjs?.url) return ytjs;
 
   const opened = await openStream(videoId).catch(() => null);
-  if (opened?.url) return { ...opened, client: 'OPEN_STREAM' };
-
-  return await resolveWithYtDlp(videoId).catch(() => null);
+  return opened?.url ? { ...opened, client: 'OPEN_STREAM' } : null;
 }
 
 const videoMetaCache = new Map();
