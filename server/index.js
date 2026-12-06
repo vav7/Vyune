@@ -825,6 +825,31 @@ app.get('/api/artwork', async (c) => {
     const itunesTask = (async () => {
       try {
         const itunesQuery = [title, artist || album].filter(Boolean).join(' ');
+        const token = await withTimeout(appleCatalogToken().catch(() => null), 1200, null);
+        if (token) {
+          const ampUrl = `https://amp-api.music.apple.com/v1/catalog/us/search?term=${encodeURIComponent(itunesQuery)}&types=songs&limit=10`;
+          const ampBody = await withTimeout(appleCatalogGet(ampUrl, token), 1800, null);
+          const songs = ampBody?.results?.songs?.data || [];
+          if (songs.length) {
+            const candidates = songs
+              .filter((s) => s?.attributes?.artwork?.url)
+              .map((s) => {
+                const a = s.attributes;
+                const artUrl = a.artwork.url.replace('{w}', '1200').replace('{h}', '1200').replace('{f}', 'jpg');
+                return toMatchCandidate({
+                  title: a.name || '',
+                  artists: [a.artistName || ''],
+                  album: a.albumName || '',
+                  duration: a.durationInMillis ? a.durationInMillis / 1000 : 0,
+                  thumb: artUrl,
+                });
+              })
+              .filter(Boolean);
+            return rankRecordings(candidates, target)
+              .filter((b) => scoreRecording(b, target) >= 45)
+              .map((b) => ({ source: 'Apple', thumb: b.thumb, album: b.album || null, isComp: isCompAlbum(b.album) }));
+          }
+        }
         const res = await withTimeout(
           fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(itunesQuery)}&entity=song&limit=10`),
           1800,
