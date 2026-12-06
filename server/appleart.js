@@ -620,11 +620,14 @@ async function findArtistPage(name, tokenPromise) {
       searchUrl.searchParams.set('types', 'artists');
       searchUrl.searchParams.set('limit', '8');
       const body = await appleCatalogGet(searchUrl.href, token);
-      for (const a of body?.results?.artists?.data || []) {
-        if (normalizeName(a?.attributes?.name) !== key) continue;
-        const link = String(a?.attributes?.url || '').split('?')[0];
-        if (link) return { link, id: a.id || null };
-        if (a.id) return { link: `https://music.apple.com/${APPLE_STOREFRONT}/artist/${a.id}`, id: a.id };
+      if (body && typeof body === 'object') {
+        for (const a of body?.results?.artists?.data || []) {
+          if (normalizeName(a?.attributes?.name) !== key) continue;
+          const link = String(a?.attributes?.url || '').split('?')[0];
+          if (link) return { link, id: a.id || null };
+          if (a.id) return { link: `https://music.apple.com/${APPLE_STOREFRONT}/artist/${a.id}`, id: a.id };
+        }
+        return null;
       }
     } catch {}
   }
@@ -635,7 +638,7 @@ async function findArtistPage(name, tokenPromise) {
   );
   if (!res) throw new Error('Apple artist lookup timed out');
   if (!res.ok) {
-    if (res.status === 404) return null;
+    if (res.status === 404 || res.status === 403 || res.status === 429) return null;
     throw new Error(`Apple artist lookup returned HTTP ${res.status}`);
   }
   const body = await res.json().catch(() => null);
