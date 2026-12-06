@@ -375,8 +375,10 @@ const [playerStore, setPlayerStore] = createStore<PlayerState>({
     setCachedArtwork(updated, url);
     prewarmArtworkColor(url);
     updateNowPlaying(updated);
-    const nextQueue = s.queue.map((t, i) => (i === s.index ? { ...t, thumb: url } : t));
-    setPlayerStore({ current: updated, queue: nextQueue });
+    setPlayerStore('current', 'thumb', url);
+    if (s.index >= 0 && s.index < s.queue.length) {
+      setPlayerStore('queue', s.index, 'thumb', url);
+    }
   },
   radioTopUp() {
     scheduleRadioTopUp();

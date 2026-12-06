@@ -371,12 +371,11 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
     if (!playerStore.current) playerStore.setFullscreen(false);
   });
 
-  createEffect(() => {
-    const id = playerStore.current?.id;
-    void id;
-    if (artModeStore.mode !== 'mv') setMvReady(false);
-    else setMvReady(false);
-  });
+  createEffect(
+    on([() => playerStore.current?.id, () => artModeStore.mode], () => {
+      setMvReady(false);
+    }),
+  );
 
   const toggleBrowserFullScreen = () => {
     if (document.fullscreenElement) {
