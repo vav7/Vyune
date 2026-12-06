@@ -111,7 +111,10 @@ export const api = {
       album: track.album || '',
       duration: track.duration ? String(track.duration) : '',
     });
-    return getJSON<{ thumb: string | null }>(`/api/artwork?${p}`, signal);
+    return getJSON<{ thumb: string | null; candidates?: { source: string; thumb: string; album?: string | null }[] }>(
+      `/api/artwork?${p}`,
+      signal,
+    );
   },
   radio: (track: Track | string) => {
     if (typeof track === 'string') return getJSON<{ tracks: Track[] }>(`/api/radio?id=${enc(track)}`);

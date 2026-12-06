@@ -1,7 +1,11 @@
-import { For, Show, createEffect, createSignal, onCleanup } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
+import { useQuery } from '@tanstack/solid-query';
 import { Check, MoreHorizontal } from 'lucide-solid';
 import { ART_MODES, artModeStore } from '@/store/artMode';
+import { playerStore } from '@/store/player';
 import { uiStore } from '@/store/ui';
+import { api } from '@/lib/api';
+import { isVideoThumbnail, sizedArtwork } from '@/lib/artwork';
 import { ArtVolume } from './ArtControls';
 
 const LABEL: Record<string, string> = {
@@ -36,6 +40,38 @@ export function PlayerMenu(props: {
   });
 
   const upNextActive = () => (props.upNext ? props.upNext.active() : uiStore.sidePanel === 'up-next');
+  const currentTrack = () => playerStore.current;
+
+  const artworkQuery = useQuery(() => ({
+    queryKey: ['artwork-options', currentTrack()?.id],
+    queryFn: ({ signal }: { signal: AbortSignal }) =>
+      currentTrack() ? api.artwork(currentTrack()!, signal) : Promise.resolve({ thumb: null, candidates: [] }),
+    enabled: open() && !!currentTrack(),
+    staleTime: 24 * 60 * 60 * 1000,
+    retry: false,
+  }));
+
+  const coverOptions = createMemo(() => {
+    const t = currentTrack();
+    if (!t) return [];
+    const list: { source: string; thumb: string; album?: string | null }[] = [];
+    const seen = new Set<string>();
+    const add = (item: { source: string; thumb: string; album?: string | null }) => {
+      const base = item.thumb.split(/[=?]/)[0];
+      if (!item.thumb || seen.has(base)) return;
+      seen.add(base);
+      list.push(item);
+    };
+    if (t.thumb && !isVideoThumbnail(t.thumb)) {
+      add({ source: t.source === 'saavn' ? 'JioSaavn' : 'Original', thumb: t.thumb, album: t.album || null });
+    }
+    for (const c of artworkQuery.data?.candidates || []) {
+      add(c);
+    }
+    return list;
+  });
+
+  const activeThumbBase = () => (currentTrack()?.thumb || '').split(/[=?]/)[0];
 
   return (
     <div ref={root} class="relative">
@@ -79,6 +115,46 @@ export function PlayerMenu(props: {
               <Check size={15} aria-hidden="true" />
             </Show>
           </button>
+          <Show when={currentTrack() && (coverOptions().length > 0 || artworkQuery.isFetching)}>
+            <div class="my-1.5 h-px bg-white/10" />
+            <p class="px-3 pt-1 pb-1 type-[700_10px/14px] tracking-[0.16em] text-tertiary uppercase">Cover Art</p>
+            <Show when={coverOptions().length > 0} fallback={<p class="px-3 py-1.5 type-[400_12px/16px] text-white/55">Loading covers…</p>}>
+              <div class="max-h-40 overflow-y-auto space-y-0.5">
+                <For each={coverOptions()}>
+                  {(opt) => {
+                    const isSelected = () => activeThumbBase() === opt.thumb.split(/[=?]/)[0];
+                    return (
+                      <button
+                        role="menuitemradio"
+                        aria-checked={isSelected()}
+                        class="flex h-10 w-full items-center gap-2.5 rounded-[9px] px-2.5 text-left text-white hover:bg-white/10"
+                        onClick={() => {
+                          playerStore.setTrackThumb(opt.thumb);
+                          setOpen(false);
+                        }}
+                      >
+                        <img
+                          src={sizedArtwork(opt.thumb, 28)}
+                          alt=""
+                          referrerPolicy="no-referrer"
+                          class="size-7 shrink-0 rounded-[5px] object-cover bg-white/10"
+                        />
+                        <div class="min-w-0 flex-1">
+                          <div class="truncate type-[500_12px/15px]">{opt.source}</div>
+                          <Show when={opt.album}>
+                            <div class="truncate type-[400_10px/13px] text-white/55">{opt.album}</div>
+                          </Show>
+                        </div>
+                        <Show when={isSelected()}>
+                          <Check size={14} class="shrink-0" aria-hidden="true" />
+                        </Show>
+                      </button>
+                    );
+                  }}
+                </For>
+              </div>
+            </Show>
+          </Show>
           <Show when={props.showVolume ?? true}>
             <div class="px-3 pt-2 pb-1.5">
               <ArtVolume />

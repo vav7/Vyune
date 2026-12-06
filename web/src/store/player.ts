@@ -117,6 +117,7 @@ export interface PlayerState {
   showToast: (msg: string, ms?: number) => void;
   setSleepTimer: (minutes: number | null) => void;
   setAutoDj: (on: boolean) => void;
+  setTrackThumb: (url: string) => void;
   radioTopUp: () => void;
 }
 
@@ -365,6 +366,17 @@ const [playerStore, setPlayerStore] = createStore<PlayerState>({
     LS.set('mc_autodj', on);
     setPlayerStore({ autoDj: on });
     if (on) scheduleRadioTopUp();
+  },
+  setTrackThumb(url) {
+    const s = snap();
+    const cur = s.current;
+    if (!cur || !url) return;
+    const updated = { ...cur, thumb: url };
+    setCachedArtwork(updated, url);
+    prewarmArtworkColor(url);
+    updateNowPlaying(updated);
+    const nextQueue = s.queue.map((t, i) => (i === s.index ? { ...t, thumb: url } : t));
+    setPlayerStore({ current: updated, queue: nextQueue });
   },
   radioTopUp() {
     scheduleRadioTopUp();
