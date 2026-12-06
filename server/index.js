@@ -794,9 +794,16 @@ app.get('/api/artwork', async (c) => {
   const streamSearchTitle = featArtist ? `${title} feat. ${featArtist}` : title;
 
   const key = [title, artist, album, duration ? Math.round(duration) : ''].join('|').toLowerCase();
-  const thumb = await artworkCache.resolve(`art:${key}`, async () => {
+  const result = await artworkCache.resolve(`art:v2:${key}`, async () => {
     const target = { title, artist, album: album || null, durationSec: duration || null };
     const isYtStill = (u) => /(?:^|\/\/)(?:i\d*\.)?ytimg\.com\//i.test(u || '');
+    const isCompAlbum = (alb) =>
+      !!alb &&
+      /\b(?:best\s+of|greatest\s+hits|essentials|anthology|top\s+hits|super\s*hits|evergreen|golden\s+hits|non[\s-]*stop|jukebox|collection)\b/i.test(
+        alb
+      );
+    const upscaleYt = (u) =>
+      u && /googleusercontent\.com|ggpht\.com/i.test(u) ? `${u.split(/[=?]/)[0]}=w1200-h1200-l90-rj` : u;
 
     // Race all 3 studio artwork providers in parallel and verify with match.js scoring
     const itunesTask = (async () => {
@@ -804,10 +811,10 @@ app.get('/api/artwork', async (c) => {
         const itunesQuery = [title, artist || album].filter(Boolean).join(' ');
         const res = await withTimeout(
           fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(itunesQuery)}&entity=song&limit=10`),
-          2200,
+          1800,
           null
         );
-        if (!res?.ok) return null;
+        if (!res?.ok) return [];
         const data = await res.json().catch(() => null);
         const candidates = (data?.results || [])
           .filter((r) => r?.artworkUrl100)
@@ -821,51 +828,61 @@ app.get('/api/artwork', async (c) => {
             })
           )
           .filter(Boolean);
-        const ranked = rankRecordings(candidates, target);
-        const best = ranked[0];
-        const isComp =
-          best?.album &&
-          /\b(?:best\s+of|greatest\s+hits|essentials|anthology|top\s+hits|super\s*hits|evergreen|golden\s+hits|non[\s-]*stop|jukebox|collection)\b/i.test(
-            best.album
-          );
-        if (best && scoreRecording(best, target) >= 45) return { thumb: best.thumb, isComp: Boolean(isComp) };
+        return rankRecordings(candidates, target)
+          .filter((b) => scoreRecording(b, target) >= 45)
+          .map((b) => ({ source: 'Apple', thumb: b.thumb, album: b.album || null, isComp: isCompAlbum(b.album) }));
       } catch {}
-      return null;
+      return [];
     })();
 
     const ytTask = (async () => {
       try {
-        const yHits = await withTimeout(yt.searchSongs(`${title} ${artist}`.trim(), 6), 2200, []);
+        const yHits = await withTimeout(yt.searchSongs(`${title} ${artist}`.trim(), 6), 1800, []);
         const studioHits = yHits
           .filter((t) => !t.isUpload && t.thumb && !isYtStill(t.thumb))
           .map(toMatchCandidate)
           .filter(Boolean);
-        const ranked = rankRecordings(studioHits, target);
-        const best = ranked[0];
-        if (best && scoreRecording(best, target) >= 45) return best.thumb;
+        return rankRecordings(studioHits, target)
+          .filter((b) => scoreRecording(b, target) >= 45)
+          .map((b) => ({ source: 'YouTube', thumb: upscaleYt(b.thumb), album: b.album || null, isComp: isCompAlbum(b.album) }));
       } catch {}
-      return null;
+      return [];
     })();
 
     const saavnTask = (async () => {
       try {
         const match = await withTimeout(
           saavn.findSaavnMatch(title, artist, { album, duration }),
-          2200,
+          1800,
           null
         );
-        if (match?.thumb) return match.thumb;
+        if (match?.thumb) {
+          return [{ source: 'JioSaavn', thumb: match.thumb, album: match.album || null, isComp: isCompAlbum(match.album) }];
+        }
       } catch {}
-      return null;
+      return [];
     })();
 
-    // Prefer InnerTube / original iTunes studio cover; never let an iTunes "Best Of" compilation beat an official studio cover
-    const [itunesRes, ytUrl, saavnUrl] = await Promise.all([itunesTask, ytTask, saavnTask]);
-    if (ytUrl && (!itunesRes || itunesRes.isComp)) return ytUrl;
-    return itunesRes?.thumb || ytUrl || saavnUrl || null;
+    const [itunesList, ytList, saavnList] = await Promise.all([itunesTask, ytTask, saavnTask]);
+    const all = [...ytList, ...itunesList, ...saavnList];
+    const nonComp = all.filter((c) => !c.isComp);
+    const pool = nonComp.length ? nonComp : all;
+    const deduped = [];
+    const seen = new Set();
+    for (const item of pool) {
+      if (!item.thumb || seen.has(item.thumb)) continue;
+      seen.add(item.thumb);
+      deduped.push({ source: item.source, thumb: item.thumb, album: item.album });
+    }
+    const primary =
+      deduped.find((c) => c.source === 'YouTube') ||
+      deduped.find((c) => c.source === 'Apple') ||
+      deduped[0] ||
+      null;
+    return { thumb: primary?.thumb || null, candidates: deduped };
   });
   c.header('Cache-Control', 'public, max-age=604800, stale-while-revalidate=2592000');
-  return c.json({ thumb: thumb || null });
+  return c.json(result || { thumb: null, candidates: [] });
 });
 
 /**

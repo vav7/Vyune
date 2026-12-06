@@ -18,6 +18,7 @@ import {
 import { FavoriteButton } from '@/components/music/FavoriteButton';
 import { cleanArtistDisplay } from '@/lib/artistCredits';
 import { thumbCandidates, playerStore } from '@/store/player';
+import { sizedArtwork } from '@/lib/artwork';
 import type { Track } from '@/lib/types';
 import { uiStore } from '@/store/ui';
 import { useSongTint } from '@/lib/useSongTint';
@@ -230,7 +231,10 @@ export function MiniPlayer() {
 }
 
 function LcdArtwork(props: { track: Track }) {
-  const thumb = () => thumbCandidates(props.track)[0] ?? null;
+  const thumb = () => {
+    const raw = thumbCandidates(props.track)[0] ?? null;
+    return raw ? sizedArtwork(raw, 38) : null;
+  };
   return (
     <span class="relative block size-[38px] flex-none overflow-hidden rounded-[6px] bg-joe artwork-stroke">
       <Show when={thumb()}>
