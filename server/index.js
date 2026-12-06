@@ -292,9 +292,8 @@ app.get('/api/stream', async (c) => {
       }
     }
 
-    // 2) Hedged Race: JioSaavn (320kbps CD Quality) vs Tokenless Fast YouTube Audio
-    // Starts saavn.findSaavnMatch at t = 0. If it hasn't resolved within 150ms,
-    // launches resolveFastAudio(id) in parallel so non-JioSaavn tracks start immediately without waiting 2.5s.
+    let triedDirectFast = false;
+    // 2) Pure t=0 race: JioSaavn (320kbps) vs Fast YouTube ATV Audio (VISIONOS + ANDROID_VR)
     if (wrapper !== 'yt-dlp' && title) {
       const saavnPromise = (async () => {
         try {
@@ -328,6 +327,7 @@ app.get('/api/stream', async (c) => {
 
       // Pure t=0 race: JioSaavn 320kbps vs YouTube ATV studio audio (rejecting MV video cuts) with zero artificial delay.
       if (!isUpload && id && /^[\w-]{11}$/.test(id)) {
+        triedDirectFast = true;
         const fastYtPromise = (async () => {
           const fast = await yt.resolveFastAudio(id, preferOpus).catch(() => null);
           if (!fast?.url || fast.isVideoCut) return null;
@@ -433,8 +433,8 @@ app.get('/api/stream', async (c) => {
       }
     }
 
-    // 4) Direct YouTube stream for requested ID (only when not already rejected or for explicit fallback)
-    if (id && /^[\w-]{11}$/.test(id)) {
+    // 4) Direct YouTube stream for requested ID (skip if Step 2 already tried fast audio on this exact ID)
+    if (!triedDirectFast && id && /^[\w-]{11}$/.test(id)) {
       const viaYoutube = await tryVideo(id);
       if (viaYoutube) return viaYoutube;
     }

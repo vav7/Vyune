@@ -1774,6 +1774,12 @@ const FAST_CLIENTS = [
     id: '82',
     ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
   },
+  {
+    name: 'ANDROID_VR',
+    version: '1.60.19',
+    id: '28',
+    ua: 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
+  },
 ];
 
 const fastClientCooldown = new Map();
@@ -1961,15 +1967,10 @@ export async function resolveStream(videoId, { skipClients = [], preferOpus = fa
   if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return null;
   if (wrapper === 'yt-dlp') return resolveWithYtDlp(videoId);
 
-  // 1. Tokenless fast audio resolver (VISIONOS with visitorData)
+  // Fast tokenless InnerTube audio resolver (races VISIONOS & ANDROID_VR in ~250ms;
+  // slow ytdl-core player-JS parsing is removed from the audio path).
   const fast = await resolveFastAudio(videoId, preferOpus).catch(() => null);
-  if (fast?.url) return fast;
-
-  // 2. Direct PO-Token Resolution via ytdl-core (bounded so a broken player JS never stalls playback for 15s+)
-  const distubeFallback = await withTimeout(resolveDistubeAudioStream(videoId, preferOpus), 4500, null).catch(() => null);
-  if (distubeFallback?.url) return distubeFallback;
-
-  return null;
+  return fast?.url ? fast : null;
 }
 
 const videoMetaCache = new Map();
