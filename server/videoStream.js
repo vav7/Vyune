@@ -59,26 +59,47 @@ export async function resolveDistubeAudioStream(videoId, preferOpus = false) {
   }
 }
 
-const FAST_VIDEO_CLIENTS = [
-  {
-    name: 'IOS',
-    id: '5',
-    version: '20.10.4',
-    ua: 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
-  },
-  {
-    name: 'VISIONOS',
-    id: '82',
-    version: '1.02',
-    ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
-  },
-  {
-    name: 'ANDROID',
-    id: '3',
-    version: '20.10.38',
-    ua: 'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip',
-  },
-];
+const UPSTREAM_CLIENT_IDS = {
+  VISIONOS: '82',
+  ANDROID_VR: '28',
+  TV_EMBEDDED: '85',
+  IOS: '5',
+  ANDROID: '3',
+  WEB: '1',
+  WEB_REMIX: '67',
+};
+
+const UPSTREAM_CLIENT_UAS = {
+  VISIONOS: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+  ANDROID_VR: 'Mozilla/5.0 (Linux; Android 12; Quest 3 Build/SQ3A.220605.009.A1) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/33.0.0.35.53.585721111 SamsungBrowser/4.0 Chrome/122.0.6261.119 Mobile VR Safari/537.36',
+  TV_EMBEDDED: 'Mozilla/5.0 (SMART-TV; Linux; Tizen 5.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/5.0 NativeClient-FreeBSD Safari/538.1',
+  IOS: 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+  ANDROID: 'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip',
+};
+
+function buildUpstreamHeaders(streamUrl, rangeValue) {
+  let streamClient = '';
+  try {
+    streamClient = (new URL(streamUrl).searchParams.get('c') || '').toUpperCase();
+  } catch {}
+  const headers = {
+    'User-Agent': UPSTREAM_CLIENT_UAS[streamClient] || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36',
+    Accept: '*/*',
+    'Accept-Encoding': 'identity',
+  };
+  if (UPSTREAM_CLIENT_IDS[streamClient]) {
+    headers['X-YouTube-Client-Name'] = UPSTREAM_CLIENT_IDS[streamClient];
+  }
+  if (streamClient === 'WEB' || streamClient === 'MWEB' || streamClient === 'WEB_REMIX') {
+    headers.Origin = 'https://www.youtube.com';
+    headers.Referer = 'https://www.youtube.com/';
+    headers['X-Origin'] = 'https://www.youtube.com';
+  }
+  if (rangeValue) {
+    headers.Range = rangeValue;
+  }
+  return headers;
+}
 
 function pickBestVideoFormat(videoFormats) {
   if (!videoFormats?.length) return null;
@@ -103,67 +124,22 @@ function pickBestVideoFormat(videoFormats) {
   })[0];
 }
 
-async function resolveFastVideoEntry(videoId) {
+async function resolveFastVideoEntry(videoId, refresh = false) {
   try {
-    const { getVisitorData } = await import('./yt.js');
-    const visitorData = await getVisitorData().catch(() => '');
-
-    const tryClient = async (client) => {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 3500);
-      try {
-        const headers = {
-          'Content-Type': 'application/json',
-          'X-Youtube-Client-Name': client.id,
-          'X-Youtube-Client-Version': client.version,
-          'User-Agent': client.ua,
-        };
-        if (visitorData) headers['X-Goog-Visitor-Id'] = visitorData;
-        const res = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            context: {
-              client: {
-                clientName: client.name,
-                clientVersion: client.version,
-                hl: 'en',
-                gl: 'US',
-                ...(visitorData ? { visitorData } : {}),
-              },
-            },
-            videoId,
-          }),
-          signal: ctrl.signal,
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const d = await res.json();
-        if (d.playabilityStatus?.status !== 'OK') throw new Error(d.playabilityStatus?.status || 'UNPLAYABLE');
-        const adaptive = (d.streamingData?.adaptiveFormats || []).filter(
-          (f) => f.url && f.mimeType?.includes('video'),
-        );
-        const muxed = (d.streamingData?.formats || []).filter(
-          (f) => f.url && f.mimeType?.includes('video'),
-        );
-        const chosen = pickBestVideoFormat(adaptive.length ? adaptive : muxed);
-        if (!chosen?.url) throw new Error('No video format');
-        return {
-          directUrl: chosen.url,
-          ua: client.ua,
-          format: {
-            mimeType: chosen.mimeType,
-            container: /webm/i.test(chosen.mimeType || '') ? 'webm' : 'mp4',
-            contentLength: chosen.contentLength || null,
-          },
-          expiresAt: Date.now() + 3 * 3600_000,
-        };
-      } finally {
-        clearTimeout(timer);
-      }
+    const { resolveVideoStream } = await import('./yt.js');
+    const resolved = await resolveVideoStream(videoId, { refresh });
+    if (!resolved?.url) return null;
+    return {
+      directUrl: resolved.url,
+      format: {
+        mimeType: resolved.mime || 'video/mp4',
+        container: /webm/i.test(resolved.mime || '') ? 'webm' : 'mp4',
+        contentLength: resolved.contentLength || null,
+      },
+      expiresAt: resolved.expiresAt || (Date.now() + 3 * 3600_000),
     };
-
-    return await Promise.any(FAST_VIDEO_CLIENTS.map(tryClient)).catch(() => null);
-  } catch {
+  } catch (err) {
+    console.warn(`[videoStream] resolveVideoStream failed for ${videoId}:`, err?.message || err);
     return null;
   }
 }
@@ -178,7 +154,7 @@ async function resolveYtdlVideoEntry(videoId, refresh = false) {
     return existing;
   }
 
-  const fastEntry = await resolveFastVideoEntry(videoId);
+  const fastEntry = await resolveFastVideoEntry(videoId, refresh);
   if (fastEntry) {
     videoFormatCache.set(videoId, fastEntry);
     return fastEntry;
@@ -259,10 +235,14 @@ export async function proxyVideoStream(videoId, rangeHeader, method = 'GET', sig
   resHeaders.set('Access-Control-Allow-Headers', 'Range, Content-Range, Accept-Ranges, Content-Type');
   resHeaders.set('Access-Control-Expose-Headers', 'Content-Range, Accept-Ranges, Content-Length');
 
-  // Cap every request to <=2 MB and clamp to total - 1 so Chrome open-ended Range requests never stall.
+  // Cap Range requests to <=2 MB and clamp to total - 1 so Chrome open-ended Range requests never stall.
   const MAX_CHUNK = 2 * 1024 * 1024;
-  const rawEnd = end !== undefined ? Math.min(end, start + MAX_CHUNK - 1) : start + MAX_CHUNK - 1;
-  const actualEnd = total > 0 ? Math.min(total - 1, rawEnd) : rawEnd;
+  const rawEnd = isRange
+    ? (end !== undefined ? Math.min(end, start + MAX_CHUNK - 1) : start + MAX_CHUNK - 1)
+    : undefined;
+  const actualEnd = rawEnd !== undefined
+    ? (total > 0 ? Math.min(total - 1, rawEnd) : rawEnd)
+    : undefined;
   if (isRange && actualEnd !== undefined) {
     resHeaders.set('Content-Range', `bytes ${start}-${actualEnd}/${total || '*'}`);
     resHeaders.set('Content-Length', String(actualEnd - start + 1));
@@ -282,10 +262,13 @@ export async function proxyVideoStream(videoId, rangeHeader, method = 'GET', sig
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       if (cached.directUrl) {
-        const upHeaders = { 'User-Agent': cached.ua || 'Mozilla/5.0' };
-        if (actualEnd !== undefined) upHeaders.Range = `bytes=${start}-${actualEnd}`;
-        else if (isRange) upHeaders.Range = `bytes=${start}-`;
-        const up = await fetch(cached.directUrl, { headers: upHeaders, signal });
+        const rangeVal = isRange
+          ? (actualEnd !== undefined ? `bytes=${start}-${actualEnd}` : `bytes=${start}-`)
+          : undefined;
+        const up = await fetch(cached.directUrl, {
+          headers: buildUpstreamHeaders(cached.directUrl, rangeVal),
+          signal,
+        });
         if (!up.ok || !up.body) throw new Error(`Upstream HTTP ${up.status}`);
         return new Response(up.body, {
           status: isRange ? 206 : 200,

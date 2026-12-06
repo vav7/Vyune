@@ -2554,38 +2554,36 @@ export async function resolveVideoStream(videoId, { refresh = false } = {}) {
   const yt = await getYT();
 
   // 1. Instant Fast Path: Direct IOS /player call (Returns direct unencrypted 1080p/720p H.264 MP4 in ~300ms)
-  if (!refresh) {
-    try {
-      const raw = await withTimeout(yt.actions.execute('/player', { videoId, client: 'IOS' }), 3500, null);
-      const adaptive = raw?.data?.streamingData?.adaptiveFormats || [];
-      const videos = adaptive.filter((f) => f.mimeType?.includes('video') && f.url);
-      if (videos.length) {
-        const chosen =
-          videos.find((f) => /^1080p/i.test(f.qualityLabel || '') && /avc1/i.test(f.mimeType || '')) ||
-          videos.find((f) => /^720p/i.test(f.qualityLabel || '') && /avc1/i.test(f.mimeType || '')) ||
-          videos.find((f) => /avc1/i.test(f.mimeType || '')) ||
-          videos.find((f) => /^1080p/i.test(f.qualityLabel || '') && /mp4/i.test(f.mimeType || '')) ||
-          videos.find((f) => /^720p/i.test(f.qualityLabel || '') && /mp4/i.test(f.mimeType || '')) ||
-          videos.find((f) => /mp4/i.test(f.mimeType || '')) ||
-          videos[0];
+  try {
+    const raw = await withTimeout(yt.actions.execute('/player', { videoId, client: 'IOS' }), 5000, null);
+    const adaptive = raw?.data?.streamingData?.adaptiveFormats || [];
+    const videos = adaptive.filter((f) => f.mimeType?.includes('video') && f.url);
+    if (videos.length) {
+      const chosen =
+        videos.find((f) => /^1080p/i.test(f.qualityLabel || '') && /avc1/i.test(f.mimeType || '')) ||
+        videos.find((f) => /^720p/i.test(f.qualityLabel || '') && /avc1/i.test(f.mimeType || '')) ||
+        videos.find((f) => /avc1/i.test(f.mimeType || '')) ||
+        videos.find((f) => /^1080p/i.test(f.qualityLabel || '') && /mp4/i.test(f.mimeType || '')) ||
+        videos.find((f) => /^720p/i.test(f.qualityLabel || '') && /mp4/i.test(f.mimeType || '')) ||
+        videos.find((f) => /mp4/i.test(f.mimeType || '')) ||
+        videos[0];
 
-        if (chosen?.url) {
-          const meta = {
-            videoId,
-            url: chosen.url,
-            mime: chosen.mimeType?.split(';')[0] || 'video/mp4',
-            contentLength: Number(chosen.contentLength) || null,
-            width: chosen.width || 1280,
-            height: chosen.height || 720,
-            quality: chosen.qualityLabel || `${chosen.height}p`,
-            expiresAt: now + 3 * 3600_000,
-          };
-          videoMetaCache.set(videoId, meta);
-          return meta;
-        }
+      if (chosen?.url) {
+        const meta = {
+          videoId,
+          url: chosen.url,
+          mime: chosen.mimeType?.split(';')[0] || 'video/mp4',
+          contentLength: Number(chosen.contentLength) || null,
+          width: chosen.width || 1280,
+          height: chosen.height || 720,
+          quality: chosen.qualityLabel || `${chosen.height}p`,
+          expiresAt: now + 3 * 3600_000,
+        };
+        videoMetaCache.set(videoId, meta);
+        return meta;
       }
-    } catch {}
-  }
+    }
+  } catch {}
 
   const clients = ['IOS', 'ANDROID_VR', 'ANDROID'];
 
