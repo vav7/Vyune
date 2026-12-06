@@ -118,8 +118,8 @@ export function PlayerMenu(props: {
           <Show when={currentTrack() && (coverOptions().length > 0 || artworkQuery.isFetching)}>
             <div class="my-1.5 h-px bg-white/10" />
             <p class="px-3 pt-1 pb-1 type-[700_10px/14px] tracking-[0.16em] text-tertiary uppercase">Cover Art</p>
-            <Show when={coverOptions().length > 0} fallback={<p class="px-3 py-1.5 type-[400_12px/16px] text-white/55">Loading covers…</p>}>
-              <div class="max-h-40 overflow-y-auto space-y-0.5">
+            <Show when={coverOptions().length > 0} fallback={<p class="px-3 py-1.5 type-[400_12px/16px] text-white/55">Loading…</p>}>
+              <div class="grid grid-cols-4 gap-1.5 px-2 py-1">
                 <For each={coverOptions()}>
                   {(opt) => {
                     const isSelected = () => activeThumbBase() === opt.thumb.split(/[=?]/)[0];
@@ -127,26 +127,23 @@ export function PlayerMenu(props: {
                       <button
                         role="menuitemradio"
                         aria-checked={isSelected()}
-                        class="flex h-10 w-full items-center gap-2.5 rounded-[9px] px-2.5 text-left text-white hover:bg-white/10"
-                        onClick={() => {
-                          playerStore.setTrackThumb(opt.thumb);
-                          setOpen(false);
-                        }}
+                        aria-label={`${opt.source}${opt.album ? ` — ${opt.album}` : ''}`}
+                        title={`${opt.source}${opt.album ? ` • ${opt.album}` : ''}`}
+                        class={`relative aspect-square w-full overflow-hidden rounded-[8px] bg-white/10 transition-transform hover:scale-[1.04] active:scale-95 ${
+                          isSelected() ? 'ring-2 ring-white' : 'ring-1 ring-white/15 opacity-80 hover:opacity-100'
+                        }`}
+                        onClick={() => playerStore.setTrackThumb(opt.thumb)}
                       >
                         <img
-                          src={sizedArtwork(opt.thumb, 28)}
+                          src={sizedArtwork(opt.thumb, 64)}
                           alt=""
                           referrerPolicy="no-referrer"
-                          class="size-7 shrink-0 rounded-[5px] object-cover bg-white/10"
+                          class="size-full object-cover"
                         />
-                        <div class="min-w-0 flex-1">
-                          <div class="truncate type-[500_12px/15px]">{opt.source}</div>
-                          <Show when={opt.album}>
-                            <div class="truncate type-[400_10px/13px] text-white/55">{opt.album}</div>
-                          </Show>
-                        </div>
                         <Show when={isSelected()}>
-                          <Check size={14} class="shrink-0" aria-hidden="true" />
+                          <span class="absolute right-1 bottom-1 grid size-4 place-items-center rounded-full bg-black/75 text-white">
+                            <Check size={10} strokeWidth={3} aria-hidden="true" />
+                          </span>
                         </Show>
                       </button>
                     );
