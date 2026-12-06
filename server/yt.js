@@ -1827,6 +1827,10 @@ export async function resolveFastAudio(videoId, preferOpus = false) {
 
       const data = await res.json();
       if (data.playabilityStatus?.status !== 'OK') {
+        if (data.playabilityStatus?.status === 'LOGIN_REQUIRED') {
+          cachedVisitorData = '';
+          visitorDataFetchedAt = 0;
+        }
         fastClientCooldown.set(key, Date.now() + 30_000);
         throw new Error(`Playability: ${data.playabilityStatus?.status}`);
       }
@@ -1892,51 +1896,54 @@ export async function resolveFastAudio(videoId, preferOpus = false) {
   return await Promise.any(availableClients.map(resolveClient)).catch(() => null);
 }
 
-async function resolveIosFallbackAudio(videoId, preferOpus = false) {
+async function resolveYoutubeJsFallbackAudio(videoId, preferOpus = false) {
   try {
     const yt = await getYT();
-    const raw = await withTimeout(yt.actions.execute('/player', { videoId, client: 'IOS' }), 4000, null);
-    if (raw?.data?.playabilityStatus?.status !== 'OK') return null;
-    const adaptive = raw?.data?.streamingData?.adaptiveFormats || [];
-    const audioFormats = adaptive.filter(
-      (f) =>
-        f.url &&
-        f.mimeType?.includes('audio') &&
-        !f.isAutoDubbed &&
-        f.audioTrack?.audioIsDefault !== false &&
-        !f.isDrc &&
-        !/drc/i.test(f.qualityLabel || '')
-    );
-    if (!audioFormats.length) return null;
-    const sorted = [...audioFormats].sort((a, b) => {
-      if (preferOpus) {
-        const isOpusA = a.itag === 251 || /opus|webm/i.test(a.mimeType || '');
-        const isOpusB = b.itag === 251 || /opus|webm/i.test(b.mimeType || '');
-        if (isOpusA !== isOpusB) return isOpusA ? -1 : 1;
-      } else {
-        const isAacA = a.itag === 141 || a.itag === 140 || /mp4a|mp4/i.test(a.mimeType || '');
-        const isAacB = b.itag === 141 || b.itag === 140 || /mp4a|mp4/i.test(b.mimeType || '');
-        if (isAacA !== isAacB) return isAacA ? -1 : 1;
-      }
-      return (b.bitrate || 0) - (a.bitrate || 0);
-    });
-    const chosen = sorted[0];
-    if (!chosen?.url) return null;
-    const vdTitle = String(raw.data.videoDetails?.title || '');
-    const vdAuthor = String(raw.data.videoDetails?.author || '');
-    const isTopic = /-\s*topic$/i.test(vdAuthor);
-    const isVideoCut =
-      !isTopic &&
-      (/\b(?:official\s*(?:music\s*)?video|full\s*video(?:\s*song)?|music\s*video|official\s*mv)\b/i.test(vdTitle) ||
-        /vevo$/i.test(vdAuthor.replace(/\s+/g, '')));
-    return {
-      url: chosen.url,
-      mime: chosen.mimeType?.split(';')[0] || 'audio/mp4',
-      bitrate: chosen.bitrate || 130000,
-      contentLength: chosen.contentLength ? Number(chosen.contentLength) : null,
-      client: 'IOS',
-      isVideoCut,
-    };
+    for (const client of ['VISIONOS', 'IOS']) {
+      const raw = await withTimeout(yt.actions.execute('/player', { videoId, client }), 4000, null);
+      if (raw?.data?.playabilityStatus?.status !== 'OK') continue;
+      const adaptive = raw?.data?.streamingData?.adaptiveFormats || [];
+      const audioFormats = adaptive.filter(
+        (f) =>
+          f.url &&
+          f.mimeType?.includes('audio') &&
+          !f.isAutoDubbed &&
+          f.audioTrack?.audioIsDefault !== false &&
+          !f.isDrc &&
+          !/drc/i.test(f.qualityLabel || '')
+      );
+      if (!audioFormats.length) continue;
+      const sorted = [...audioFormats].sort((a, b) => {
+        if (preferOpus) {
+          const isOpusA = a.itag === 251 || /opus|webm/i.test(a.mimeType || '');
+          const isOpusB = b.itag === 251 || /opus|webm/i.test(b.mimeType || '');
+          if (isOpusA !== isOpusB) return isOpusA ? -1 : 1;
+        } else {
+          const isAacA = a.itag === 141 || a.itag === 140 || /mp4a|mp4/i.test(a.mimeType || '');
+          const isAacB = b.itag === 141 || b.itag === 140 || /mp4a|mp4/i.test(b.mimeType || '');
+          if (isAacA !== isAacB) return isAacA ? -1 : 1;
+        }
+        return (b.bitrate || 0) - (a.bitrate || 0);
+      });
+      const chosen = sorted[0];
+      if (!chosen?.url) continue;
+      const vdTitle = String(raw.data.videoDetails?.title || '');
+      const vdAuthor = String(raw.data.videoDetails?.author || '');
+      const isTopic = /-\s*topic$/i.test(vdAuthor);
+      const isVideoCut =
+        !isTopic &&
+        (/\b(?:official\s*(?:music\s*)?video|full\s*video(?:\s*song)?|music\s*video|official\s*mv)\b/i.test(vdTitle) ||
+          /vevo$/i.test(vdAuthor.replace(/\s+/g, '')));
+      return {
+        url: chosen.url,
+        mime: chosen.mimeType?.split(';')[0] || 'audio/mp4',
+        bitrate: chosen.bitrate || 130000,
+        contentLength: chosen.contentLength ? Number(chosen.contentLength) : null,
+        client,
+        isVideoCut,
+      };
+    }
+    return null;
   } catch {
     return null;
   }
@@ -1946,12 +1953,12 @@ export async function resolveStream(videoId, { skipClients = [], preferOpus = fa
   if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return null;
   if (wrapper === 'yt-dlp') return resolveWithYtDlp(videoId);
 
-  // Fast tokenless InnerTube audio resolver (VISIONOS primary, youtubei.js IOS fallback).
+  // Fast tokenless InnerTube audio resolver (VISIONOS primary, youtubei.js VISIONOS/IOS fallback).
   const fast = await resolveFastAudio(videoId, preferOpus).catch(() => null);
   if (fast?.url) return fast;
 
-  const ios = await resolveIosFallbackAudio(videoId, preferOpus).catch(() => null);
-  return ios?.url ? ios : null;
+  const fallback = await resolveYoutubeJsFallbackAudio(videoId, preferOpus).catch(() => null);
+  return fallback?.url ? fallback : null;
 }
 
 const videoMetaCache = new Map();
