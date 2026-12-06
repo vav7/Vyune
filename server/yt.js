@@ -13,7 +13,6 @@
  */
 
 import { openStream } from './openstreams.js';
-import { resolveDistubeAudioStream } from './videoStream.js';
 import { isBlacklisted, searchableTitle } from './match.js';
 import { Innertube, Platform, UniversalCache } from 'youtubei.js';
 import { safeFetch, withTimeout } from './cache.js';
@@ -1634,72 +1633,8 @@ export function resetSession() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Stream resolution (multi-client cascade)                            */
+/* Stream resolution (VISIONOS fast path + IOS fallback)               */
 /* ------------------------------------------------------------------ */
-
-// Client order matters. Try the public clients first; a general WEB PO token
-// is not a VISIONOS sign-in and must never opt us into its login-only player.
-function buildStreamClients() {
-  // Public clients provide independent playback routes. Keep MWEB last: its
-  // signed URLs are the one that repeatedly returned 403 for this instance.
-  const base = ['WEB', 'YTMUSIC', 'ANDROID', 'IOS', 'YTMUSIC_ANDROID', 'MWEB'];
-  // VISIONOS is usable only with both a signed-in session and a token minted
-  // for that client. A generic or web-family token causes LOGIN_REQUIRED.
-  if (process.env.YT_COOKIE && process.env.YT_PO_TOKEN_VISIONOS) base.push('VISIONOS');
-  return base;
-}
-
-const poTokenCache = new Map();
-const poTokenPending = new Map();
-
-function clientPoToken(client) {
-  const key = client.replace(/[^a-z0-9]+/gi, '_').toUpperCase();
-  return process.env[`YT_PO_TOKEN_${key}`] || undefined;
-}
-
-/** Optional local BgUtils-compatible provider; generated tokens are video-bound. */
-async function getVideoPoToken(client, videoId) {
-  const fixed = clientPoToken(client);
-  if (fixed) return fixed;
-  const webTokenFamily = ['YTMUSIC', 'WEB', 'MWEB'].includes(client);
-  if (!webTokenFamily) return undefined;
-  const endpoint = process.env.YT_PO_TOKEN_PROVIDER_URL;
-  if (!endpoint) return process.env.YT_PO_TOKEN || undefined;
-
-  // These three clients share the Web PO-token family; cache one generated
-  // content-bound token for the entire resolver pass instead of minting three.
-  const key = `web:${videoId}`;
-  const hit = poTokenCache.get(key);
-  if (hit && hit.expiresAt > Date.now()) return hit.token;
-  const pending = poTokenPending.get(key);
-  if (pending) return pending;
-
-  const request = (async () => {
-    try {
-      const url = new URL(endpoint);
-      if (!url.pathname.endsWith('/get_pot')) url.pathname = `${url.pathname.replace(/\/$/, '')}/get_pot`;
-      const response = await safeFetch(url.href, {
-        timeout: 5000,
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ content_binding: videoId }),
-      });
-      if (!response?.ok) return undefined;
-      const payload = await response.json().catch(() => null);
-      const token = payload?.poToken || payload?.po_token;
-      if (typeof token !== 'string' || !token) return undefined;
-      const expiry = Date.parse(payload.expiresAt || payload.expires_at || '');
-      const ttl = Number.isFinite(expiry) ? Math.max(60_000, Math.min(expiry - Date.now(), 6 * 3600_000)) : 60 * 60_000;
-      poTokenCache.set(key, { token, expiresAt: Date.now() + ttl });
-      return token;
-    } catch (err) {
-      console.warn(`[stream] PO token provider failed: ${err?.message || err}`);
-      return undefined;
-    }
-  })().finally(() => poTokenPending.delete(key));
-  poTokenPending.set(key, request);
-  return (await request) || process.env.YT_PO_TOKEN || undefined;
-}
 
 /**
  * Resolve the best audio-only stream URL for a video id.
@@ -1773,12 +1708,6 @@ const FAST_CLIENTS = [
     version: '1.02',
     id: '82',
     ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
-  },
-  {
-    name: 'ANDROID_VR',
-    version: '1.60.19',
-    id: '28',
-    ua: 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
   },
 ];
 
@@ -1963,14 +1892,66 @@ export async function resolveFastAudio(videoId, preferOpus = false) {
   return await Promise.any(availableClients.map(resolveClient)).catch(() => null);
 }
 
+async function resolveIosFallbackAudio(videoId, preferOpus = false) {
+  try {
+    const yt = await getYT();
+    const raw = await withTimeout(yt.actions.execute('/player', { videoId, client: 'IOS' }), 4000, null);
+    if (raw?.data?.playabilityStatus?.status !== 'OK') return null;
+    const adaptive = raw?.data?.streamingData?.adaptiveFormats || [];
+    const audioFormats = adaptive.filter(
+      (f) =>
+        f.url &&
+        f.mimeType?.includes('audio') &&
+        !f.isAutoDubbed &&
+        f.audioTrack?.audioIsDefault !== false &&
+        !f.isDrc &&
+        !/drc/i.test(f.qualityLabel || '')
+    );
+    if (!audioFormats.length) return null;
+    const sorted = [...audioFormats].sort((a, b) => {
+      if (preferOpus) {
+        const isOpusA = a.itag === 251 || /opus|webm/i.test(a.mimeType || '');
+        const isOpusB = b.itag === 251 || /opus|webm/i.test(b.mimeType || '');
+        if (isOpusA !== isOpusB) return isOpusA ? -1 : 1;
+      } else {
+        const isAacA = a.itag === 141 || a.itag === 140 || /mp4a|mp4/i.test(a.mimeType || '');
+        const isAacB = b.itag === 141 || b.itag === 140 || /mp4a|mp4/i.test(b.mimeType || '');
+        if (isAacA !== isAacB) return isAacA ? -1 : 1;
+      }
+      return (b.bitrate || 0) - (a.bitrate || 0);
+    });
+    const chosen = sorted[0];
+    if (!chosen?.url) return null;
+    const vdTitle = String(raw.data.videoDetails?.title || '');
+    const vdAuthor = String(raw.data.videoDetails?.author || '');
+    const isTopic = /-\s*topic$/i.test(vdAuthor);
+    const isVideoCut =
+      !isTopic &&
+      (/\b(?:official\s*(?:music\s*)?video|full\s*video(?:\s*song)?|music\s*video|official\s*mv)\b/i.test(vdTitle) ||
+        /vevo$/i.test(vdAuthor.replace(/\s+/g, '')));
+    return {
+      url: chosen.url,
+      mime: chosen.mimeType?.split(';')[0] || 'audio/mp4',
+      bitrate: chosen.bitrate || 130000,
+      contentLength: chosen.contentLength ? Number(chosen.contentLength) : null,
+      client: 'IOS',
+      isVideoCut,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function resolveStream(videoId, { skipClients = [], preferOpus = false, wrapper = 'auto' } = {}) {
   if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return null;
   if (wrapper === 'yt-dlp') return resolveWithYtDlp(videoId);
 
-  // Fast tokenless InnerTube audio resolver (races VISIONOS & ANDROID_VR in ~250ms;
-  // slow ytdl-core player-JS parsing is removed from the audio path).
+  // Fast tokenless InnerTube audio resolver (VISIONOS primary, youtubei.js IOS fallback).
   const fast = await resolveFastAudio(videoId, preferOpus).catch(() => null);
-  return fast?.url ? fast : null;
+  if (fast?.url) return fast;
+
+  const ios = await resolveIosFallbackAudio(videoId, preferOpus).catch(() => null);
+  return ios?.url ? ios : null;
 }
 
 const videoMetaCache = new Map();
@@ -2585,7 +2566,7 @@ export async function resolveVideoStream(videoId, { refresh = false } = {}) {
     }
   } catch {}
 
-  const clients = ['IOS', 'ANDROID_VR', 'ANDROID'];
+  const clients = ['IOS', 'ANDROID'];
 
   for (const client of clients) {
     try {
