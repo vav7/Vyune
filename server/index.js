@@ -265,13 +265,12 @@ app.get('/api/stream', async (c) => {
       return { ...o, proxy: `/api/media?${params}` };
     };
 
-    // Direct video stream for the selected YouTube ID (fast ~150-200ms path)
-    const tryVideo = async (videoId) => {
+    // Direct video stream for the selected YouTube ID (strictly rejects non-ATV / OMV cuts unless allowNonAtv)
+    const tryVideo = async (videoId, { allowNonAtv = false } = {}) => {
       if (!videoId) return null;
       const stream = await yt.resolveStream(videoId, { preferOpus, wrapper }).catch(() => null);
-      return stream
-        ? withProxy({ url: stream.url, source: 'yt', mime: stream.mime, bitrate: stream.bitrate, contentLength: stream.contentLength })
-        : null;
+      if (!stream || (!allowNonAtv && stream.isVideoCut)) return null;
+      return withProxy({ url: stream.url, source: 'yt', mime: stream.mime, bitrate: stream.bitrate, contentLength: stream.contentLength });
     };
 
     // 1) Direct Saavn track (instant ~40ms resolution)
@@ -380,7 +379,7 @@ app.get('/api/stream', async (c) => {
           const bestStudio = ranked[0] || null;
           if (!bestStudio?.id) return null;
           const fast = await yt.resolveFastAudio(bestStudio.id, preferOpus).catch(() => null);
-          if (fast?.url) {
+          if (fast?.url && !fast.isVideoCut) {
             return withProxy({
               url: fast.url,
               source: 'yt',
@@ -433,9 +432,9 @@ app.get('/api/stream', async (c) => {
       }
     }
 
-    // 4) Direct YouTube stream for requested ID (skip if Step 2 already tried fast audio on this exact ID)
+    // 4) Direct YouTube stream for requested ID (strict ATV for songs; allow non-ATV only for explicit upload/video items)
     if (!triedDirectFast && id && /^[\w-]{11}$/.test(id)) {
-      const viaYoutube = await tryVideo(id);
+      const viaYoutube = await tryVideo(id, { allowNonAtv: isUpload });
       if (viaYoutube) return viaYoutube;
     }
 
