@@ -1885,7 +1885,6 @@ export async function resolveStream(videoId, { skipClients = [], preferOpus = fa
   return opened?.url ? { ...opened, client: 'OPEN_STREAM' } : null;
 }
 
-const videoMetaCache = new Map();
 const mvResolveCache = new Map();
 
 function normSequel(str) {
@@ -2454,58 +2453,6 @@ export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
 
   // Short negative TTL (5 min) so transient failures don't lock out MVs
   mvResolveCache.set(queryKey, { value: null, expiresAt: Date.now() + 5 * 60_000 });
-  return null;
-}
-
-/**
- * High-definition Video Stream Resolver (1080p/720p H.264 MP4)
- * Returns direct or deciphered Google Video stream metadata for hardware-accelerated playback.
- */
-export async function resolveVideoStream(videoId, { refresh = false } = {}) {
-  if (!videoId || !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return null;
-  const now = Date.now();
-  if (refresh) {
-    videoMetaCache.delete(videoId);
-  }
-  const cached = videoMetaCache.get(videoId);
-  if (cached && now < cached.expiresAt) {
-    return cached;
-  }
-
-  const yt = await getYT();
-
-  // Only use the direct unencrypted IOS /player stream (1080p/720p H.264 MP4).
-  try {
-    const raw = await withTimeout(yt.actions.execute('/player', { videoId, client: 'IOS' }), 5000, null);
-    const adaptive = raw?.data?.streamingData?.adaptiveFormats || [];
-    const videos = adaptive.filter((f) => f.mimeType?.includes('video') && f.url);
-    if (videos.length) {
-      const chosen =
-        videos.find((f) => /^1080p/i.test(f.qualityLabel || '') && /avc1/i.test(f.mimeType || '')) ||
-        videos.find((f) => /^720p/i.test(f.qualityLabel || '') && /avc1/i.test(f.mimeType || '')) ||
-        videos.find((f) => /avc1/i.test(f.mimeType || '')) ||
-        videos.find((f) => /^1080p/i.test(f.qualityLabel || '') && /mp4/i.test(f.mimeType || '')) ||
-        videos.find((f) => /^720p/i.test(f.qualityLabel || '') && /mp4/i.test(f.mimeType || '')) ||
-        videos.find((f) => /mp4/i.test(f.mimeType || '')) ||
-        videos[0];
-
-      if (chosen?.url) {
-        const meta = {
-          videoId,
-          url: chosen.url,
-          mime: chosen.mimeType?.split(';')[0] || 'video/mp4',
-          contentLength: Number(chosen.contentLength) || null,
-          width: chosen.width || 1280,
-          height: chosen.height || 720,
-          quality: chosen.qualityLabel || `${chosen.height}p`,
-          expiresAt: now + 3 * 3600_000,
-        };
-        videoMetaCache.set(videoId, meta);
-        return meta;
-      }
-    }
-  } catch {}
-
   return null;
 }
 
