@@ -100,32 +100,123 @@ export function registerProxies(app) {
   });
 }
 
+const MAX_CACHED_AUDIO_BYTES = 16 * 1024 * 1024;
+const MAX_CACHED_AUDIO_TRACKS = 16;
+const audioTrackCache = new Map();
+const audioWarmupInflight = new Map();
+
+function getCachedAudio(url) {
+  const hit = audioTrackCache.get(url);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    audioTrackCache.delete(url);
+    return null;
+  }
+  // Refresh LRU order
+  audioTrackCache.delete(url);
+  audioTrackCache.set(url, hit);
+  return hit;
+}
+
+function setCachedAudio(url, buf, contentType) {
+  if (!buf?.byteLength || buf.byteLength > MAX_CACHED_AUDIO_BYTES) return;
+  if (audioTrackCache.size >= MAX_CACHED_AUDIO_TRACKS && !audioTrackCache.has(url)) {
+    audioTrackCache.delete(audioTrackCache.keys().next().value);
+  }
+  audioTrackCache.set(url, { buf, contentType, expiresAt: Date.now() + 2 * 3600_000 });
+}
+
+function warmAudioTrack(url, baseHeaders, contentType, declaredTotal) {
+  if (getCachedAudio(url) || audioWarmupInflight.has(url)) return;
+  if (declaredTotal && declaredTotal > MAX_CACHED_AUDIO_BYTES) return;
+
+  const task = (async () => {
+    try {
+      const clean = { ...baseHeaders };
+      delete clean.Range;
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 20_000);
+      const res = await fetch(url, { headers: clean, signal: ctrl.signal });
+      clearTimeout(t);
+      if (!res.ok) return;
+      const cl = Number(res.headers.get('content-length') || 0);
+      if (cl > MAX_CACHED_AUDIO_BYTES) return;
+      const buf = new Uint8Array(await res.arrayBuffer());
+      if (buf.byteLength > 0 && buf.byteLength <= MAX_CACHED_AUDIO_BYTES) {
+        if (!declaredTotal || buf.byteLength === declaredTotal) {
+          setCachedAudio(url, buf, res.headers.get('content-type') || contentType);
+        }
+      }
+    } catch {
+      // Best-effort background warmup
+    }
+  })().finally(() => {
+    audioWarmupInflight.delete(url);
+  });
+
+  audioWarmupInflight.set(url, task);
+}
+
 /**
  * Universal Byte-Range Media Streaming Engine.
  * Streams audio and high-definition video directly to HTML5 media elements.
  * Features:
+ * - Whole-track audio RAM LRU cache (0ms seeking, prevents mid-song stalls)
  * - Proper byte-range slicing (HTTP 206)
  * - 'Content-Disposition: inline' to prevent download manager (IDM) interception
- * - Upstream Google Video 403 header recovery
- * - Hardware video acceleration support
+ * - Upstream Google Video 403 header recovery + AbortSignal cleanup
  */
 export async function streamMedia(c, rawUrl, declaredSize = null) {
   const u = allowed(String(rawUrl || ''), 'media');
   if (!u) return c.json({ error: 'host not allowed' }, 403);
+  const signal = c.req.raw?.signal || null;
+  if (signal?.aborted) return c.body(null, 499);
+
   try {
     const isYouTube = /\.googlevideo\.com$/i.test(u.hostname);
     const isSaavn = /\.saavncdn\.com$/i.test(u.hostname);
 
     const sizeParam = Number(declaredSize ?? c.req.query('size'));
     const totalSize = Number.isSafeInteger(sizeParam) && sizeParam > 0 ? sizeParam : null;
+    const range = c.req.header('range');
+    const requested = parseByteRange(range);
+    if (range && !requested) return c.body(null, 416);
+
+    const isAudioRequest = isSaavn || /mime=audio/i.test(u.href) || (totalSize !== null && totalSize <= MAX_CACHED_AUDIO_BYTES);
+
+    // 1) Serve from whole-track RAM cache if already downloaded (0ms seek & zero mid-song stalls)
+    const cached = getCachedAudio(u.href);
+    if (cached) {
+      const total = cached.buf.byteLength;
+      const start = requested?.start ?? 0;
+      if (start >= total) {
+        c.header('Content-Range', `bytes */${total}`);
+        return c.body(null, 416);
+      }
+      const end = requested?.end !== null && requested?.end !== undefined
+        ? Math.min(requested.end, total - 1)
+        : total - 1;
+      const slice = range ? cached.buf.subarray(start, end + 1) : cached.buf;
+      const headers = {
+        'Content-Type': cached.contentType || 'audio/mp4',
+        'Accept-Ranges': 'bytes',
+        'Access-Control-Allow-Origin': '*',
+        'Content-Disposition': 'inline',
+        'Cache-Control': 'no-store',
+        'Content-Length': String(slice.byteLength),
+      };
+      if (range) {
+        headers['Content-Range'] = `bytes ${start}-${end}/${total}`;
+        return new Response(slice, { status: 206, headers });
+      }
+      return new Response(slice, { status: 200, headers });
+    }
+
     const headers = { 'User-Agent': UA };
     const finalUrl = new URL(u.href);
-    const range = c.req.header('range');
     let youtubeRange = null;
 
     if (isYouTube) {
-      const requested = parseByteRange(range);
-      if (range && !requested) return c.body(null, 416);
       const start = requested?.start ?? 0;
       if (totalSize !== null && start >= totalSize) {
         c.header('Content-Range', `bytes */${totalSize}`);
@@ -147,19 +238,20 @@ export async function streamMedia(c, rawUrl, declaredSize = null) {
         VISIONOS: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
         ANDROID_VR: 'Mozilla/5.0 (Linux; Android 12; Quest 3 Build/SQ3A.220605.009.A1) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/33.0.0.35.53.585721111 SamsungBrowser/4.0 Chrome/122.0.6261.119 Mobile VR Safari/537.36',
         TV_EMBEDDED: 'Mozilla/5.0 (SMART-TV; Linux; Tizen 5.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/5.0 NativeClient-FreeBSD Safari/538.1',
-        IOS: 'com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X; en_US)',
-        ANDROID: 'com.google.android.youtube/19.45.36 (Linux; U; Android 14; en_US) gzip',
+        IOS: 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+        ANDROID: 'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip',
         WEB: UA,
         WEB_REMIX: UA,
       };
 
-      const session = await getYT().catch(() => null);
-      headers['User-Agent'] = clientUAs[streamClient] || session?.session?.user_agent || UA;
+      if (clientUAs[streamClient]) {
+        headers['User-Agent'] = clientUAs[streamClient];
+      } else {
+        const session = await getYT().catch(() => null);
+        headers['User-Agent'] = session?.session?.user_agent || UA;
+      }
       if (clientVersion) headers['X-YouTube-Client-Version'] = clientVersion;
       if (clientIds[streamClient]) headers['X-YouTube-Client-Name'] = clientIds[streamClient];
-      if (session?.session?.context?.client?.visitorData) {
-        headers['X-Goog-Visitor-Id'] = session.session.context.client.visitorData;
-      }
       // Google Video request rules: only web clients need origin headers;
       // mobile/app clients (ANDROID, IOS, VISIONOS, ANDROID_VR, TV_EMBEDDED) are rejected with 403 if origin headers are sent.
       const isWebClient = streamClient === 'WEB' || streamClient === 'MWEB' || streamClient === 'WEB_REMIX';
@@ -183,13 +275,13 @@ export async function streamMedia(c, rawUrl, declaredSize = null) {
       headers.Range = range;
     }
 
-    let up = await fetch(finalUrl.href, { headers });
+    let up = await fetch(finalUrl.href, { headers, signal });
 
     // If upstream rejects with 403/401 (e.g. Google Video header mismatch), retry immediately with clean minimal headers
     if (isYouTube && !up.ok && (up.status === 403 || up.status === 401)) {
       const cleanHeaders = { 'User-Agent': UA };
-      if (range) cleanHeaders.Range = range;
-      const retryUp = await fetch(finalUrl.href, { headers: cleanHeaders });
+      if (headers.Range) cleanHeaders.Range = headers.Range;
+      const retryUp = await fetch(finalUrl.href, { headers: cleanHeaders, signal });
       if (retryUp.ok || retryUp.status === 206) {
         up = retryUp;
       }
@@ -197,7 +289,7 @@ export async function streamMedia(c, rawUrl, declaredSize = null) {
 
     // An upstream that refuses the range is answered once more without one
     if (!up.ok && up.status !== 206 && range && !isYouTube) {
-      up = await fetch(u.href, { headers: { 'User-Agent': UA } });
+      up = await fetch(u.href, { headers: { 'User-Agent': UA }, signal });
     }
     if (!up.ok && up.status !== 206) return c.body(null, up.status || 502);
     if (isYouTube && range && up.status === 200 && youtubeRange?.start > 0) {
@@ -205,8 +297,15 @@ export async function streamMedia(c, rawUrl, declaredSize = null) {
     }
 
     const defaultType = finalUrl.searchParams.get('mime') || (isYouTube && finalUrl.href.includes('mime=video') ? 'video/mp4' : 'audio/mpeg');
+    const contentType = up.headers.get('content-type') || defaultType;
+
+    // Warm the entire audio track into RAM in the background so subsequent chunks & seeks never stall
+    if (isAudioRequest) {
+      warmAudioTrack(u.href, headers, contentType, totalSize);
+    }
+
     const out = {
-      'Content-Type': up.headers.get('content-type') || defaultType,
+      'Content-Type': contentType,
       'Accept-Ranges': 'bytes',
       'Access-Control-Allow-Origin': '*',
       'Content-Disposition': 'inline',
@@ -227,6 +326,7 @@ export async function streamMedia(c, rawUrl, declaredSize = null) {
 
     return new Response(up.body, { status: up.status, headers: out });
   } catch (err) {
+    if (signal?.aborted) return c.body(null, 499);
     return c.body(null, 502);
   }
 }
