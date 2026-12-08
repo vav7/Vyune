@@ -59,48 +59,6 @@ export async function resolveDistubeAudioStream(videoId, preferOpus = false) {
   }
 }
 
-const UPSTREAM_CLIENT_IDS = {
-  VISIONOS: '82',
-  ANDROID_VR: '28',
-  TV_EMBEDDED: '85',
-  IOS: '5',
-  ANDROID: '3',
-  WEB: '1',
-  WEB_REMIX: '67',
-};
-
-const UPSTREAM_CLIENT_UAS = {
-  VISIONOS: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
-  ANDROID_VR: 'Mozilla/5.0 (Linux; Android 12; Quest 3 Build/SQ3A.220605.009.A1) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/33.0.0.35.53.585721111 SamsungBrowser/4.0 Chrome/122.0.6261.119 Mobile VR Safari/537.36',
-  TV_EMBEDDED: 'Mozilla/5.0 (SMART-TV; Linux; Tizen 5.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/5.0 NativeClient-FreeBSD Safari/538.1',
-  IOS: 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
-  ANDROID: 'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip',
-};
-
-function buildUpstreamHeaders(streamUrl, rangeValue) {
-  let streamClient = '';
-  try {
-    streamClient = (new URL(streamUrl).searchParams.get('c') || '').toUpperCase();
-  } catch {}
-  const headers = {
-    'User-Agent': UPSTREAM_CLIENT_UAS[streamClient] || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36',
-    Accept: '*/*',
-    'Accept-Encoding': 'identity',
-  };
-  if (UPSTREAM_CLIENT_IDS[streamClient]) {
-    headers['X-YouTube-Client-Name'] = UPSTREAM_CLIENT_IDS[streamClient];
-  }
-  if (streamClient === 'WEB' || streamClient === 'MWEB' || streamClient === 'WEB_REMIX') {
-    headers.Origin = 'https://www.youtube.com';
-    headers.Referer = 'https://www.youtube.com/';
-    headers['X-Origin'] = 'https://www.youtube.com';
-  }
-  if (rangeValue) {
-    headers.Range = rangeValue;
-  }
-  return headers;
-}
-
 function pickBestVideoFormat(videoFormats) {
   if (!videoFormats?.length) return null;
   const isAv1 = (f) => /av01/i.test(f.codecs || f.mimeType || '');
@@ -124,27 +82,7 @@ function pickBestVideoFormat(videoFormats) {
   })[0];
 }
 
-async function resolveFastVideoEntry(videoId, refresh = false) {
-  try {
-    const { resolveVideoStream } = await import('./yt.js');
-    const resolved = await resolveVideoStream(videoId, { refresh });
-    if (!resolved?.url) return null;
-    return {
-      directUrl: resolved.url,
-      format: {
-        mimeType: resolved.mime || 'video/mp4',
-        container: /webm/i.test(resolved.mime || '') ? 'webm' : 'mp4',
-        contentLength: resolved.contentLength || null,
-      },
-      expiresAt: resolved.expiresAt || (Date.now() + 3 * 3600_000),
-    };
-  } catch (err) {
-    console.warn(`[videoStream] resolveVideoStream failed for ${videoId}:`, err?.message || err);
-    return null;
-  }
-}
-
-async function resolveYtdlVideoEntry(videoId, refresh = false, skipFast = false) {
+async function resolveYtdlVideoEntry(videoId, refresh = false) {
   const now = Date.now();
   if (refresh) {
     videoFormatCache.delete(videoId);
@@ -152,14 +90,6 @@ async function resolveYtdlVideoEntry(videoId, refresh = false, skipFast = false)
   const existing = videoFormatCache.get(videoId);
   if (existing && now < existing.expiresAt) {
     return existing;
-  }
-
-  if (!skipFast) {
-    const fastEntry = await resolveFastVideoEntry(videoId, refresh);
-    if (fastEntry) {
-      videoFormatCache.set(videoId, fastEntry);
-      return fastEntry;
-    }
   }
 
   try {
@@ -199,7 +129,7 @@ export async function proxyVideoStream(videoId, rangeHeader, method = 'GET', sig
   }
 
   let cached = await resolveYtdlVideoEntry(videoId, refresh);
-  if (!cached?.format || (!cached.directUrl && !cached.info)) {
+  if (!cached?.info || !cached?.format) {
     return new Response(JSON.stringify({ error: 'no_video_format' }), { status: 404 });
   }
 
@@ -263,21 +193,6 @@ export async function proxyVideoStream(videoId, rangeHeader, method = 'GET', sig
 
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      if (cached.directUrl) {
-        const rangeVal = isRange
-          ? (actualEnd !== undefined ? `bytes=${start}-${actualEnd}` : `bytes=${start}-`)
-          : undefined;
-        const up = await fetch(cached.directUrl, {
-          headers: buildUpstreamHeaders(cached.directUrl, rangeVal),
-          signal,
-        });
-        if (!up.ok || !up.body) throw new Error(`Upstream HTTP ${up.status}`);
-        return new Response(up.body, {
-          status: isRange ? 206 : 200,
-          headers: resHeaders,
-        });
-      }
-
       const ytdl = await getYtdl();
       const nodeStream = await ytdl.download(cached.info, {
         format: cached.format,
@@ -312,9 +227,8 @@ export async function proxyVideoStream(videoId, rangeHeader, method = 'GET', sig
       if (signal?.aborted) throw err;
       console.warn(`[videoStream] download error for ${videoId} (attempt ${attempt + 1}):`, err?.message || err);
       if (attempt === 0) {
-        const skipFast = Boolean(cached.directUrl);
-        cached = await resolveYtdlVideoEntry(videoId, true, skipFast);
-        if (!cached?.format || (!cached.directUrl && !cached.info)) break;
+        cached = await resolveYtdlVideoEntry(videoId, true);
+        if (!cached?.info || !cached?.format) break;
       }
     }
   }
