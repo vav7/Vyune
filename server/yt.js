@@ -2102,6 +2102,8 @@ export function pickBestMusicVideo(candidates, { cleanTitle, cleanArtist, album 
       }
     }
 
+    // Reject auto-generated YouTube "- Topic" audio-only tracks (static album art, never an MV)
+    if (/\s-\s*topic$/i.test(channel)) continue;
     // Reject if channel has banned keywords (like "Live Concerts"), unless YTM explicitly marked it as an OMV
     // (e.g. Cole Bennett's "Lyrical Lemonade" channel hosts official OMVs like Eminem's "Godzilla").
     if (!isYtMusicOmv && hasBannedMvKeyword(channel)) continue;
@@ -2143,7 +2145,11 @@ export function pickBestMusicVideo(candidates, { cleanTitle, cleanArtist, album 
 
     const knownWords = new Set([...titleWords, ...artistWords, ...albumWords]);
     const extraTokens = candTokens.filter((w) => w.length > 1 && !knownWords.has(w));
-    const hasExactPhrase = normCleanTitle.length >= 3 && candTokens.join(' ').includes(normCleanTitle);
+    const coreCleanTitle = normCleanTitle.replace(/\s+\b(?:version|edit|reprise)\b$/i, '').trim();
+    const candPhrase = candTokens.join(' ');
+    const hasExactPhrase =
+      (normCleanTitle.length >= 3 && candPhrase.includes(normCleanTitle)) ||
+      (coreCleanTitle.length >= 3 && candPhrase.includes(coreCleanTitle));
     // Reject only if there's NO exact title phrase AND it's NOT a YouTube Music OMV AND it has many unrelated words
     if (!isYtMusicOmv && !hasExactPhrase && extraTokens.length > Math.max(3, titleWords.length)) continue;
 
@@ -2362,12 +2368,15 @@ export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
     const topCandidates = [...(ranked || []).filter((c) => c?.id).slice(0, 5), ...translatedFallback];
     const verifiedInfos = await Promise.all(
       topCandidates.map(async (cand, idx) => {
+        if (songVideoId && cand.id === songVideoId && cand._ytMusicOmv !== true) return null;
         const info = await yt.getBasicInfo(cand.id).catch(() => null);
         const realTitle = info?.basic_info?.title || cand.title?.text || cand.title || '';
         const realChannel = info?.basic_info?.author || info?.basic_info?.channel?.name || cand.channel || '';
+        const realDesc = info?.basic_info?.short_description || '';
         const realDuration = Number(info?.basic_info?.duration || cand?.duration?.seconds || cand?.duration || 0);
         const viewCount = Number(info?.basic_info?.view_count || 0);
         if (!realTitle || !realChannel) return null;
+        if (/\s-\s*topic$/i.test(realChannel) || /^Provided to YouTube by\b/i.test(realDesc.trim())) return null;
 
         const isOac = Boolean(cand?.author?.is_verified_artist || cand?.author?.is_verified);
         const verified = pickBestMusicVideo(
