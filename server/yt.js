@@ -1938,6 +1938,8 @@ const tokens = (s = '') =>
     .toLowerCase()
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\$/g, 's')
+    .replace(/\bi\s+am\b/g, 'im')
     .replace(/['’‘`]/g, '')
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .split(/\s+/)
@@ -2010,6 +2012,7 @@ function isOfficialChannel(channel, cleanArtist, isVerifiedArtist = false) {
       .toLowerCase()
       .normalize('NFKD')
       .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\$/g, 's')
       .replace(/[^a-z0-9]/g, '');
 
   const chAlpha = normAlpha(ch);
@@ -2124,8 +2127,9 @@ export function pickBestMusicVideo(candidates, { cleanTitle, cleanArtist, album 
     // in the primary title segment (not solely inside a movie/album name after `|`).
     if (rawTitle.includes('|')) {
       const segments = rawTitle.split('|').map((s) => s.trim()).filter(Boolean);
-      const firstSegWords = new Set(tokens(segments[0] || ''));
-      const firstIsArtist = artistWords.length > 0 && [...firstSegWords].every((w) => artistWords.includes(w));
+      const COLLAB_TOKENS = new Set(['x', 'ft', 'feat', 'and', 'with', 'vs']);
+      const firstSegWords = tokens(segments[0] || '').filter((w) => !COLLAB_TOKENS.has(w));
+      const firstIsArtist = artistWords.length > 0 && firstSegWords.length > 0 && firstSegWords.every((w) => artistWords.includes(w));
       const titleSeg = firstIsArtist && segments[1] ? segments[1] : segments[0] || '';
       const titleSegWords = new Set(tokens(titleSeg));
       const segHits = titleWords.filter((w) => titleSegWords.has(w)).length;
@@ -2223,7 +2227,7 @@ export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
     .replace(/ft\..*$/i, '')
     .trim();
 
-  const cleanTitle = searchableTitle(title || '', cleanArtist) || (title || '').trim();
+  const cleanTitle = searchableTitle((title || '').replace(/[-–—]+/g, ' '), cleanArtist) || (title || '').trim();
 
   const queryKey = [cleanTitle, cleanArtist, album, targetDuration ? Math.round(targetDuration) : ''].join('|').toLowerCase();
   const mvCached = mvResolveCache.get(queryKey);
