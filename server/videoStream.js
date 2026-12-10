@@ -23,6 +23,30 @@ const ytdlWarmupMap = new Map();
 const headerCache = new Map();
 const SUB_CHUNK = 512 * 1024;
 const IOS_SAFE_LIMIT = 16 * 1024 * 1024;
+let pendingWarmTimer = null;
+let pendingWarmVideoId = null;
+
+function isClientDisconnect(err, signal) {
+  if (signal?.aborted) return true;
+  const msg = err?.message || String(err || '');
+  return /connection was closed|aborted|econnreset/i.test(msg);
+}
+
+function scheduleYtdlWarmup(videoId) {
+  if (ytdlReadyCache.has(videoId) || ytdlWarmupMap.has(videoId)) return;
+  if (pendingWarmTimer && pendingWarmVideoId !== videoId) {
+    clearTimeout(pendingWarmTimer);
+    pendingWarmTimer = null;
+  }
+  if (pendingWarmVideoId === videoId && pendingWarmTimer) return;
+  pendingWarmVideoId = videoId;
+  pendingWarmTimer = setTimeout(() => {
+    pendingWarmTimer = null;
+    if (pendingWarmVideoId === videoId) {
+      void warmYtdlEntry(videoId);
+    }
+  }, 2500);
+}
 
 function cacheHeaderSlice(videoId, bytes, total, mimeType) {
   if (!bytes?.byteLength) return;
@@ -140,7 +164,7 @@ async function resolveYtdlVideoEntry(videoId, refresh = false, skipFast = false)
   const fastEntry = await resolveIosFastEntry(videoId);
   if (fastEntry) {
     videoFormatCache.set(videoId, fastEntry);
-    void warmYtdlEntry(videoId);
+    scheduleYtdlWarmup(videoId);
     return fastEntry;
   }
 
@@ -150,6 +174,7 @@ async function resolveYtdlVideoEntry(videoId, refresh = false, skipFast = false)
 }
 
 async function fetchParallelRange(url, start, end, signal) {
+  if (signal?.aborted) throw new Error('aborted');
   const size = end - start + 1;
   if (size <= SUB_CHUNK) {
     const res = await fetch(url, { headers: { Range: `bytes=${start}-${end}` }, signal });
@@ -300,7 +325,7 @@ export async function proxyVideoStream(videoId, rangeHeader, method = 'GET', sig
           if (start === 0) cacheHeaderSlice(videoId, bytes, total, mimeType);
           return new Response(bytes, { status: 206, headers: resHeaders });
         } catch (err) {
-          if (signal?.aborted) throw err;
+          if (isClientDisconnect(err, signal)) return new Response(null, { status: 499 });
         }
       }
 
@@ -335,7 +360,7 @@ export async function proxyVideoStream(videoId, rangeHeader, method = 'GET', sig
         headers: resHeaders,
       });
     } catch (err) {
-      if (signal?.aborted) throw err;
+      if (isClientDisconnect(err, signal)) return new Response(null, { status: 499 });
       if (attempt === 0 && cached.directUrl) {
         // Silent handoff from IOS (e.g. past ~18MB 403 gate) to pre-warmed ytdl entry.
         cached = await resolveYtdlVideoEntry(videoId, false, true);

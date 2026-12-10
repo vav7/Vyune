@@ -1867,12 +1867,16 @@ async function resolveIosFallbackAudio(videoId, preferOpus = false) {
 export async function resolveStream(videoId, { skipClients = [], preferOpus = false } = {}) {
   if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return null;
 
-  // Keep only the two working YouTube audio routes: VISIONOS direct, then youtubei.js IOS.
-  const fast = await resolveFastAudio(videoId, preferOpus).catch(() => null);
-  if (fast?.url) return fast;
-
-  const ios = await resolveIosFallbackAudio(videoId, preferOpus).catch(() => null);
-  return ios?.url ? ios : null;
+  // Race both working YouTube audio routes in parallel (VISIONOS direct + youtubei.js IOS)
+  // so a slow/blocked primary never adds 4+ seconds before falling back.
+  try {
+    return await Promise.any([
+      resolveFastAudio(videoId, preferOpus).then((r) => (r?.url ? r : Promise.reject(new Error('no_visionos')))),
+      resolveIosFallbackAudio(videoId, preferOpus).then((r) => (r?.url ? r : Promise.reject(new Error('no_ios')))),
+    ]);
+  } catch {
+    return null;
+  }
 }
 
 const mvResolveCache = new Map();

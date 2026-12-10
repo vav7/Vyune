@@ -84,7 +84,11 @@ for (const route of ['home', 'charts', 'genres', 'genres/playlists', 'playlist',
 }
 
 app.onError((err, c) => {
-  console.error(`[api] ${c.req.path}:`, err?.message || err);
+  const msg = err?.message || String(err || '');
+  if (c.req.raw?.signal?.aborted || /connection was closed|aborted|econnreset/i.test(msg)) {
+    return c.body(null, 499);
+  }
+  console.error(`[api] ${c.req.path}:`, msg);
   return c.json({ error: 'internal' }, 500);
 });
 
