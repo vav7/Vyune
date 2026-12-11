@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/Frontend-SolidJS-2c4f7c?style=for-the-badge&logo=solid" alt="SolidJS" />
   <img src="https://img.shields.io/badge/Styles-Tailwind%20v4-38bdf8?style=for-the-badge&logo=tailwindcss" alt="Tailwind CSS v4" />
   <img src="https://img.shields.io/badge/Audio-JioSaavn%20%7C%20InnerTube-fa2d4f?style=for-the-badge" alt="Audio Engine" />
-  <img src="https://img.shields.io/badge/License-MIT-emerald?style=for-the-badge" alt="License" />
+  <img src="https://img.shields.io/badge/License-GPLv3-emerald?style=for-the-badge" alt="License: GPLv3" />
 </p>
 
 ---
@@ -210,4 +210,4 @@ vyune/
 
 ## License
 
-Distributed under the [MIT License](LICENSE).
+Distributed under the [GNU General Public License v3.0 or later](LICENSE).
