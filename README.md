@@ -1,4 +1,4 @@
-# VYUNE — Feel Every Frequency
+# VYUNE - Feel Every Frequency
 
 <p align="center">
   <strong>Apple-grade liquid glass music streaming client with instant studio audio, unified HD synced lyrics, Apple Music motion artwork, and an official-only music video stage.</strong>
