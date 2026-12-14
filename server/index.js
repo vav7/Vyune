@@ -259,7 +259,7 @@ app.get('/api/stream', async (c) => {
   const key = `st:${id}${isUpload ? ':u' : ''}${isExplicit === true ? ':e' : isExplicit === false ? ':c' : ''}${preferOpus ? ':opus' : ''}:${wrapper}`;
   if (refresh) {
     streamCache.cache.delete(key);
-    yt.resetSession(); // stale player cipher → fresh session for the retry
+    // Keep the shared browsing session alive during a single-track refresh.
   }
 
   const out = await streamCache.resolve(key, async () => {

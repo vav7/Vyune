@@ -103,7 +103,6 @@ export function registerProxies(app) {
 const MAX_CACHED_AUDIO_BYTES = 16 * 1024 * 1024;
 const MAX_CACHED_AUDIO_TRACKS = 16;
 const audioTrackCache = new Map();
-const audioWarmupInflight = new Map();
 
 function getCachedAudio(url) {
   const hit = audioTrackCache.get(url);
@@ -126,35 +125,21 @@ function setCachedAudio(url, buf, contentType) {
   audioTrackCache.set(url, { buf, contentType, expiresAt: Date.now() + 2 * 3600_000 });
 }
 
-function warmAudioTrack(url, baseHeaders, contentType, declaredTotal) {
-  if (getCachedAudio(url) || audioWarmupInflight.has(url)) return;
-  if (declaredTotal && declaredTotal > MAX_CACHED_AUDIO_BYTES) return;
-
-  const task = (async () => {
-    try {
-      const clean = { ...baseHeaders };
-      delete clean.Range;
-      const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 20_000);
-      const res = await fetch(url, { headers: clean, signal: ctrl.signal });
-      clearTimeout(t);
-      if (!res.ok) return;
-      const cl = Number(res.headers.get('content-length') || 0);
-      if (cl > MAX_CACHED_AUDIO_BYTES) return;
-      const buf = new Uint8Array(await res.arrayBuffer());
-      if (buf.byteLength > 0 && buf.byteLength <= MAX_CACHED_AUDIO_BYTES) {
-        if (!declaredTotal || buf.byteLength === declaredTotal) {
-          setCachedAudio(url, buf, res.headers.get('content-type') || contentType);
-        }
-      }
-    } catch {
-      // Best-effort background warmup
-    }
-  })().finally(() => {
-    audioWarmupInflight.delete(url);
-  });
-
-  audioWarmupInflight.set(url, task);
+// Cache only complete, bounded responses as they stream to the listener.
+// A cancelled seek never starts a second download or stores a partial recording.
+function cacheCompleteAudio(body, url, contentType, length) {
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  return body.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      if (offset + chunk.byteLength <= length) bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+      controller.enqueue(chunk);
+    },
+    flush() {
+      if (offset === length) setCachedAudio(url, bytes, contentType);
+    },
+  }));
 }
 
 /**
@@ -261,11 +246,11 @@ export async function streamMedia(c, rawUrl, declaredSize = null) {
         headers['X-Origin'] = 'https://www.youtube.com';
       }
 
-      // Cap open-ended Range: bytes=start- requests to 1 MB chunks (bytes=start-(start + 1048575))
-      // to avoid YouTube's open-range throttling and deliver the first playable audio chunk immediately.
+      // Use one bounded request for normal-length songs so WebM index reads
+      // do not have to race a second connection to the CDN.
       if (range) {
         if (requested?.end === null) {
-          const chunkEnd = totalSize !== null ? Math.min(start + 1048575, totalSize - 1) : start + 1048575;
+          const chunkEnd = totalSize !== null ? Math.min(start + 8 * 1024 * 1024 - 1, totalSize - 1) : start + 1048575;
           headers.Range = `bytes=${start}-${chunkEnd}`;
         } else {
           headers.Range = range;
@@ -299,11 +284,6 @@ export async function streamMedia(c, rawUrl, declaredSize = null) {
     const defaultType = finalUrl.searchParams.get('mime') || (isYouTube && finalUrl.href.includes('mime=video') ? 'video/mp4' : 'audio/mpeg');
     const contentType = up.headers.get('content-type') || defaultType;
 
-    // Warm the entire audio track into RAM in the background so subsequent chunks & seeks never stall
-    if (isAudioRequest) {
-      warmAudioTrack(u.href, headers, contentType, totalSize);
-    }
-
     const out = {
       'Content-Type': contentType,
       'Accept-Ranges': 'bytes',
@@ -324,7 +304,11 @@ export async function streamMedia(c, rawUrl, declaredSize = null) {
       out['Content-Range'] = `bytes ${youtubeRange.start}-${Math.min(end, youtubeRange.totalSize - 1)}/${youtubeRange.totalSize}`;
     }
 
-    return new Response(up.body, { status: up.status, headers: out });
+    const length = Number(len);
+    const complete = up.status === 200 || cr === 'bytes 0-' + (length - 1) + '/' + length;
+    const body = isAudioRequest && complete && up.body && length > 0 && length <= MAX_CACHED_AUDIO_BYTES
+      ? cacheCompleteAudio(up.body, u.href, contentType, length) : up.body;
+    return new Response(body, { status: up.status, headers: out });
   } catch (err) {
     if (signal?.aborted) return c.body(null, 499);
     return c.body(null, 502);
