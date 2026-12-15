@@ -11,6 +11,7 @@ export function SearchBar(props: {
   onInput: (text: string) => void;
   onSubmit: (text: string) => void;
   onClear: () => void;
+  onKeyDown?: (event: KeyboardEvent) => void;
   autofocus?: boolean;
 }) {
   let input!: HTMLInputElement;
@@ -47,6 +48,7 @@ export function SearchBar(props: {
         placeholder="Search songs, artists, albums…"
         class="min-w-0 flex-1 bg-transparent type-body text-white placeholder:text-white/40 outline-none [&::-webkit-search-cancel-button]:hidden"
         onInput={(event) => props.onInput(event.currentTarget.value)}
+        onKeyDown={(event) => props.onKeyDown?.(event)}
       />
       <Show when={props.value}>
         <button

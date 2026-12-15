@@ -70,13 +70,20 @@ function VideoThumb(props: { src?: string | null; size: number }) {
   );
 }
 
-function SongRow(props: { track: Track; onPlay: () => void }) {
+function SongRow(props: { track: Track; onPlay: () => void; active?: boolean }) {
   const current = () => playerStore.current?.id === props.track.id;
   const artists = () => (props.track.artists?.length ? props.track.artists.join(', ') : props.track.channel || '');
   const meta = () => [artists(), formatDuration(props.track.duration)].filter(Boolean).join(' · ');
   return (
     <div
-      class={`${rowBase} ${current() ? 'bg-[color-mix(in_srgb,var(--keyColor)_20%,#ffffff0d)] shadow-[inset_0_0_0_0.5px_var(--cardStroke)]' : ''}`}
+      data-suggest-active={props.active ? 'true' : undefined}
+      class={`${rowBase} ${
+        current()
+          ? 'bg-[color-mix(in_srgb,var(--keyColor)_20%,#ffffff0d)] shadow-[inset_0_0_0_0.5px_var(--cardStroke)]'
+          : props.active
+            ? 'bg-white/[0.12] shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.22)]'
+            : ''
+      }`}
     >
       <button class="flex min-w-0 flex-1 items-center gap-3.5 text-left outline-none" onClick={props.onPlay} aria-label={`Play ${props.track.title}`}>
         <div class="relative flex-none">
@@ -114,7 +121,7 @@ function SongRow(props: { track: Track; onPlay: () => void }) {
   );
 }
 
-function BrowseRow(props: { item: BrowseItem; onOpen?: () => void }) {
+function BrowseRow(props: { item: BrowseItem; onOpen?: () => void; active?: boolean }) {
   const href = () => hrefFor(props.item.kind, props.item.id) || '/';
   const label = () => ({ artist: 'Artist', album: 'Album', playlist: 'Playlist' })[props.item.kind];
   const subtitle = () => {
@@ -127,7 +134,8 @@ function BrowseRow(props: { item: BrowseItem; onOpen?: () => void }) {
     <PrefetchLink
       to={href()}
       hint={{ title: props.item.title, thumb: props.item.thumb, subtitle: subtitle() }}
-      class={rowBase}
+      data-suggest-active={props.active ? 'true' : undefined}
+      class={`${rowBase} ${props.active ? 'bg-white/[0.12] shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.22)]' : ''}`}
       onClick={() => props.onOpen?.()}
     >
       <div class="w-12 flex-none">
@@ -305,6 +313,49 @@ export default function SearchPage() {
     return suggestions().filter((s) => s.trim().toLowerCase() !== typed).slice(0, 3);
   };
   const typeaheadRows = () => typeahead().slice(0, 6);
+
+  const [activeIndex, setActiveIndex] = createSignal(-1);
+  createEffect(on([draft, view], () => setActiveIndex(-1)));
+
+  const suggestTotal = () => (view() === 'suggest' ? shownSuggestions().length + typeaheadRows().length : 0);
+  const scrollActiveIntoView = () => {
+    requestAnimationFrame(() => {
+      document.querySelector('[data-suggest-active="true"]')?.scrollIntoView({ block: 'nearest' });
+    });
+  };
+  const onSearchKeyDown = (event: KeyboardEvent) => {
+    if (view() !== 'suggest') return;
+    const total = suggestTotal();
+    if (!total) return;
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setActiveIndex((i) => (i < 0 ? 0 : (i + 1) % total));
+      scrollActiveIntoView();
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setActiveIndex((i) => (i <= 0 ? (i === 0 ? -1 : total - 1) : i - 1));
+      scrollActiveIntoView();
+    } else if (event.key === 'Enter') {
+      const idx = activeIndex();
+      if (idx < 0 || idx >= total) return;
+      event.preventDefault();
+      const s = shownSuggestions();
+      if (idx < s.length) {
+        submit(s[idx]!);
+        (event.currentTarget as HTMLInputElement).blur();
+        return;
+      }
+      const row = typeaheadRows()[idx - s.length];
+      if (!row) return;
+      if (row.kind === 'browse') {
+        const item = row.item as BrowseItem;
+        remember(item);
+        nav(hrefFor(item.kind, item.id) || '/');
+      } else {
+        playFrom(row.track);
+      }
+    }
+  };
 
   /* ---- results: the first page, then continuation pages ---- */
   const first = useQuery(() => ({
@@ -484,34 +535,48 @@ export default function SearchPage() {
   );
 
   const Suggest = () => (
-    <div class="mt-1">
+    <div class="mt-1" onMouseDown={(e) => e.preventDefault()}>
       <For each={shownSuggestions()}>
-        {(text) => (
-          <div class={rowBase}>
-            <button class="flex min-w-0 flex-1 items-center gap-3.5 text-left outline-none" onClick={() => submit(text)}>
-              <svg viewBox="0 0 24 24" class="ml-2 size-5 flex-none text-secondary" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
-              <span class="truncate type-body">{text}</span>
-            </button>
-            <button class="grid size-9 flex-none place-items-center rounded-full text-secondary hover:text-primary" aria-label={`Use “${text}” in the search field`} onClick={() => setDraft(text)}>
-              <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 17L7 7M7 15V7h8" /></svg>
-            </button>
-          </div>
-        )}
+        {(text, index) => {
+          const active = () => activeIndex() === index();
+          return (
+            <div
+              data-suggest-active={active() ? 'true' : undefined}
+              class={`${rowBase} ${active() ? 'bg-white/[0.12] shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.22)]' : ''}`}
+              onMouseEnter={() => setActiveIndex(index())}
+            >
+              <button class="flex min-w-0 flex-1 items-center gap-3.5 text-left outline-none" onClick={() => submit(text)}>
+                <svg viewBox="0 0 24 24" class="ml-2 size-5 flex-none text-secondary" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+                <span class="truncate type-body">{text}</span>
+              </button>
+              <button class="grid size-9 flex-none place-items-center rounded-full text-secondary hover:text-primary" aria-label={`Use “${text}” in the search field`} onClick={() => setDraft(text)}>
+                <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 17L7 7M7 15V7h8" /></svg>
+              </button>
+            </div>
+          );
+        }}
       </For>
       <Show when={shownSuggestions().length && typeaheadRows().length}>
         <div class="mx-2 my-2 h-px bg-white/[0.1]" />
       </Show>
       <For each={typeaheadRows()}>
-        {(row) =>
-          row.kind === 'browse' ? (
-            <BrowseRow item={row.item as BrowseItem} onOpen={() => remember(row.item as BrowseItem)} />
-          ) : (
-            <SongRow
-              track={row.track}
-              onPlay={() => playFrom(row.track)}
-            />
-          )
-        }
+        {(row, index) => {
+          const idx = () => shownSuggestions().length + index();
+          const active = () => activeIndex() === idx();
+          return (
+            <div onMouseEnter={() => setActiveIndex(idx())}>
+              {row.kind === 'browse' ? (
+                <BrowseRow item={row.item as BrowseItem} active={active()} onOpen={() => remember(row.item as BrowseItem)} />
+              ) : (
+                <SongRow
+                  track={row.track}
+                  active={active()}
+                  onPlay={() => playFrom(row.track)}
+                />
+              )}
+            </div>
+          );
+        }}
       </For>
     </div>
   );
@@ -564,6 +629,7 @@ export default function SearchPage() {
               autofocus={!submitted()}
               onInput={setDraft}
               onSubmit={submit}
+              onKeyDown={onSearchKeyDown}
               onClear={() => {
                 setDraft('');
                 setParams({ q: undefined, filter: undefined }, { replace: true });
