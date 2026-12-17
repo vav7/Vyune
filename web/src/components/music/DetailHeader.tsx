@@ -42,7 +42,7 @@ export function DetailHeader(props: DetailHeaderProps) {
   const artists = () => props.artists ?? [];
   return (
     // Artwork beside the headings, description and actions; stacked and centred below 768px.
-    <div class="mx-(--body-gutter) mb-10 grid grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_1fr_auto] gap-x-[34px] pt-11 [grid-template-areas:'artwork_headings'_'artwork_description'_'artwork_actions'] max-md:grid-cols-[1fr] max-md:grid-rows-[auto] max-md:justify-items-center max-md:pt-4 max-md:text-center max-md:[grid-template-areas:'artwork'_'headings'_'actions'_'description']">
+    <div class="mx-(--body-gutter) mb-10 grid grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_auto_1fr] gap-x-[34px] pt-8 [grid-template-areas:'artwork_headings'_'artwork_description'_'artwork_actions'] max-md:grid-cols-[1fr] max-md:grid-rows-[auto] max-md:justify-items-center max-md:pt-4 max-md:text-center max-md:[grid-template-areas:'artwork'_'headings'_'actions'_'description']">
       <div class="relative w-[270px] self-start rounded-artwork-lg shadow-[0_24px_60px_-12px_rgba(0,0,0,0.85)] [grid-area:artwork] max-lg:w-[220px] max-md:w-[min(270px,70vw)]">
         <Show
           when={props.onPosterClick}
@@ -59,8 +59,8 @@ export function DetailHeader(props: DetailHeaderProps) {
           </button>
         </Show>
       </div>
-      <div class="flex flex-col pt-[37px] [grid-area:headings] max-md:items-center max-md:pt-5">
-        <h1 class="flex items-center type-large-title-emphasized leading-[38px] tracking-[-0.025em] max-md:justify-center">
+      <div class="flex flex-col pt-2 [grid-area:headings] max-md:items-center max-md:pt-5">
+        <h1 class="inline-flex flex-wrap items-center type-large-title-emphasized leading-[38px] tracking-[-0.025em] max-md:justify-center">
           {props.title}
           <Show when={props.explicit}>
             <ExplicitBadge size={16} />
@@ -90,12 +90,12 @@ export function DetailHeader(props: DetailHeaderProps) {
       <Show when={props.description}>
         {(() => {
           const clean = (props.description || '')
-            .replace(/(?:\r?\n|\s)*(?:Description\s+provided\s+by|From)\s+Wikipedia(?:,\s*the\s+free\s+encyclopedia)?\.?(?:\s*\([^)]*\))?\s*$/i, '')
+            .replace(/(?:\r?\n|\s)*(?:Description\s+provided\s+by|From)\s+Wikipedia[\s\S]*$/i, '')
             .replace(/(?:\r?\n|\s)*Wikipedia\.?\s*$/i, '')
             .trim();
           return (
             <Show when={clean}>
-              <div class="mt-[38px] flex max-w-[440px] items-end type-body-tall text-secondary [grid-area:description] max-md:mt-5">
+              <div class="mt-3 flex max-w-[640px] items-start self-start type-body-tall text-secondary [grid-area:description] max-md:mt-4 max-md:justify-center">
                 <p class={expanded() ? 'min-w-0' : 'min-w-0 line-clamp-3'}>{clean}</p>
                 <Show when={!expanded() && clean.length > 180}>
                   <button class="shrink-0 ps-[5px] type-subhead-emphasized text-primary" onClick={() => setExpanded(true)}>
@@ -107,7 +107,7 @@ export function DetailHeader(props: DetailHeaderProps) {
           );
         })()}
       </Show>
-      <div class="mt-3.5 flex items-center gap-3.5 self-end [grid-area:actions] max-md:justify-center">
+      <div class="mt-auto pt-4 flex items-center gap-3.5 self-end [grid-area:actions] max-md:justify-center">
         <button class={detailButton.circle} aria-label="Shuffle" onClick={() => props.onShuffle()} disabled={!props.canPlay}>
           <Icon of={Shuffle} size={18} />
         </button>

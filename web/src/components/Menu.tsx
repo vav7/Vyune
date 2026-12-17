@@ -188,7 +188,7 @@ export function Menu(props: MenuProps) {
       <div
         ref={(el) => (panelRef = el)}
         data-glint
-        class={`vy-menu fixed z-(--z-contextual-menus) max-w-[320px] min-w-[226px] overflow-y-auto p-[5px] will-change-[transform,opacity] ${props.class ?? ''}`}
+        class={`vy-menu fixed z-(--z-contextual-menus) max-w-[320px] min-w-[226px] overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-[5px] will-change-[transform,opacity] ${props.class ?? ''}`}
         style={position()}
         role="menu"
         aria-label={props.label}

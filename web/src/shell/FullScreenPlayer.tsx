@@ -29,7 +29,7 @@ import { api } from '@/lib/api';
 import { isVideoThumbnail } from '@/lib/artwork';
 import { cleanArtistDisplay } from '@/lib/artistCredits';
 import { posterCandidates, thumbCandidates, getTrackDirection, playerStore } from '@/store/player';
-import { LyricsPanel, LyricPreview } from './LyricsPanel';
+import { LyricsPanel, LyricPreview, LyricsProviderButton } from './LyricsPanel';
 import { ArtworkBackdrop } from './ArtworkBackdrop';
 import { UpNext } from './UpNext';
 import { useScrubber } from './useScrubber';
@@ -675,77 +675,84 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
                   <Icon of={Minimize2} size={18} />
                 </button>
 
-                {/* Bottom Cinema overlay: persistent lyrics right above the full-width seek bar + auto-hiding HUD */}
-                <div class="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col">
-                  {/* Gradient scrim only shows when HUD is active so idle Cinema stays unobstructed */}
-                  <div class={`pointer-events-none absolute inset-0 -z-1 bg-gradient-to-t from-black/90 via-black/58 to-transparent ${fades}`} />
+                {/* Bottom Cinema overlay: dominant lyrics sitting directly above the full-width seekbar + auto-hiding HUD */}
+                <div class="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col gap-2.5 px-6 sm:px-10 pb-6">
+                  {/* Gradient scrim stays subtle when idle lyrics show, richer when full HUD is active */}
+                  <div
+                    class={`pointer-events-none absolute inset-x-0 bottom-0 -z-1 h-72 bg-gradient-to-t from-black/92 via-black/62 to-transparent transition-opacity duration-500 ${
+                      idle() ? (cinemaLyrics() ? 'opacity-65' : 'opacity-0') : 'opacity-100'
+                    }`}
+                  />
 
-                  {/* One-line synced lyrics: stays visible just above seekbar even in idle mode */}
+                  {/* Fading HUD header: Title, Favorite & Lyrics toggle */}
+                  <div
+                    class={`pointer-events-auto flex w-full items-end justify-between gap-4 ${fades}`}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div class="min-w-0 flex-1">
+                      <h2 class="flex min-w-0 items-center text-[clamp(20px,2.2vw,30px)] leading-[1.15] font-bold tracking-[-0.03em] [font-family:var(--font-family)]">
+                        <SongTitle
+                          title={current().title}
+                          href={current().albumId ? albumHref(current().albumId) : (current().album ? `/search?q=${encodeURIComponent(current().album)}&filter=albums` : undefined)}
+                          onClick={() => {
+                            exitCinema();
+                            playerStore.setFullscreen(false);
+                          }}
+                          class="min-w-0"
+                        />
+                        <Show when={current().explicit}>
+                          <ExplicitBadge size={14} />
+                        </Show>
+                      </h2>
+                      <Marquee
+                        class="mt-0.5 text-[14px] font-medium text-white/80 [font-family:var(--font-family)]"
+                        render={() => <Credits />}
+                      />
+                    </div>
+                    <div class="flex items-center gap-2">
+                      <FavoriteButton track={current()} class="fs-chip flex-none !size-9" size={18} />
+                      <button
+                        type="button"
+                        class="fs-chip flex-none !size-9 aria-pressed:text-white"
+                        data-glint
+                        aria-label={cinemaLyrics() ? 'Hide lyrics' : 'Show lyrics'}
+                        aria-pressed={cinemaLyrics()}
+                        title={cinemaLyrics() ? 'Hide lyrics' : 'Show lyrics'}
+                        onClick={() => setCinemaLyrics((v) => !v)}
+                      >
+                        <Show when={cinemaLyrics()} fallback={<LyricsIcon size={18} />}>
+                          <LyricsActiveIcon size={18} class="vy-lyrics-active" />
+                        </Show>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Dominant one-line synced lyrics: sits directly above the seekbar and anchors cleanly near bottom when HUD fades */}
                   <Show when={cinemaLyrics()}>
                     <div
-                      class="w-full px-6 sm:px-10 pt-10 pb-2 flex justify-center text-center [text-shadow:0_2px_18px_rgba(0,0,0,0.95),0_0_28px_rgba(0,0,0,0.75)] transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
-                      classList={{ 'translate-y-24': idle(), 'translate-y-0': !idle() }}
+                      class="w-full flex justify-center text-center transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                      classList={{ 'translate-y-[76px]': idle(), 'translate-y-0': !idle() }}
                     >
-                      <div class="w-full max-w-[1000px]">
-                        <LyricPreview />
+                      <div class="w-full max-w-[1120px]">
+                        <LyricPreview cinema />
                       </div>
                     </div>
                   </Show>
 
-                  {/* Fading HUD controls: Title, Favorite & Lyrics toggle (no 3-dot), full-width seekbar, Transport */}
+                  {/* Fading HUD footer: Full-width seekbar & Transport */}
                   <div
-                    class={`pointer-events-auto w-full px-6 sm:px-10 pt-1 pb-6 ${fades}`}
+                    class={`pointer-events-auto flex w-full flex-col gap-3 ${fades}`}
                     onClick={(e) => e.stopPropagation()}
                   >
-                    <div class="flex w-full flex-col gap-3">
-                      <div class="flex items-end justify-between gap-4">
-                        <div class="min-w-0 flex-1">
-                          <h2 class="flex min-w-0 items-center gap-2 text-[clamp(20px,2.2vw,30px)] leading-[1.15] font-bold tracking-[-0.03em] [font-family:var(--font-family)]">
-                            <SongTitle
-                              title={current().title}
-                              href={current().albumId ? albumHref(current().albumId) : (current().album ? `/search?q=${encodeURIComponent(current().album)}&filter=albums` : undefined)}
-                              onClick={() => {
-                                exitCinema();
-                                playerStore.setFullscreen(false);
-                              }}
-                              class="flex-1"
-                            />
-                            <Show when={current().explicit}>
-                              <ExplicitBadge size={14} />
-                            </Show>
-                          </h2>
-                          <Marquee
-                            class="mt-0.5 text-[14px] font-medium text-white/80 [font-family:var(--font-family)]"
-                            render={() => <Credits />}
-                          />
-                        </div>
-                        <div class="flex items-center gap-2">
-                          <FavoriteButton track={current()} class="fs-chip flex-none !size-9" size={18} />
-                          <button
-                            type="button"
-                            class="fs-chip flex-none !size-9 aria-pressed:text-white"
-                            data-glint
-                            aria-label={cinemaLyrics() ? 'Hide lyrics' : 'Show lyrics'}
-                            aria-pressed={cinemaLyrics()}
-                            title={cinemaLyrics() ? 'Hide lyrics' : 'Show lyrics'}
-                            onClick={() => setCinemaLyrics((v) => !v)}
-                          >
-                            <Show when={cinemaLyrics()} fallback={<LyricsIcon size={18} />}>
-                              <LyricsActiveIcon size={18} class="vy-lyrics-active" />
-                            </Show>
-                          </button>
-                        </div>
+                    <Scrubber cinema />
+                    <div class="flex items-center justify-between gap-4">
+                      <div class="w-40 max-sm:hidden">
+                        <ArtVolume />
                       </div>
-                      <Scrubber cinema />
-                      <div class="flex items-center justify-between gap-4">
-                        <div class="w-40 max-sm:hidden">
-                          <ArtVolume />
-                        </div>
-                        <div class="flex-1">
-                          <Transport />
-                        </div>
-                        <div class="w-40 max-sm:hidden" />
+                      <div class="flex-1">
+                        <Transport />
                       </div>
+                      <div class="w-40 max-sm:hidden" />
                     </div>
                   </div>
                 </div>
@@ -895,12 +902,12 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
                     {/* Song Title & Artist: slightly more gap than before (mb-9 = 36px) */}
                     <div class="mb-9 flex items-start justify-between gap-5">
                       <div class="min-w-0 flex-1">
-                        <h1 class="flex min-w-0 items-center gap-2 text-[clamp(28px,3vw,40px)] leading-[1.15] font-bold tracking-[-0.038em] [font-family:var(--font-family)]">
+                        <h1 class="flex min-w-0 items-center text-[clamp(28px,3vw,40px)] leading-[1.15] font-bold tracking-[-0.038em] [font-family:var(--font-family)]">
                           <SongTitle
                             title={current().title}
                             href={current().albumId ? albumHref(current().albumId) : (current().album ? `/search?q=${encodeURIComponent(current().album)}&filter=albums` : undefined)}
                             onClick={() => playerStore.setFullscreen(false)}
-                            class="flex-1"
+                            class="min-w-0"
                           />
                           <Show when={current().explicit}>
                             <ExplicitBadge size={15} />
@@ -950,18 +957,22 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
               </Show>
             </div>
 
+            <button
+              class={`${chrome} ${fades} bottom-5 left-5 aria-pressed:text-primary`}
+              data-glint
+              aria-label="Lyrics"
+              aria-pressed={showLyrics()}
+              onClick={() => togglePanel('lyrics')}
+            >
+              <Show when={showLyrics()} fallback={<LyricsIcon size={18} />}>
+                <LyricsActiveIcon size={18} class="vy-lyrics-active" />
+              </Show>
+            </button>
+
             <div class={`absolute right-5 bottom-5 z-1 flex items-center gap-2.5 ${fades}`}>
-              <button
-                class={`${chrome.replace('absolute z-1', '')} aria-pressed:text-primary`}
-                data-glint
-                aria-label="Lyrics"
-                aria-pressed={showLyrics()}
-                onClick={() => togglePanel('lyrics')}
-              >
-                <Show when={showLyrics()} fallback={<LyricsIcon size={18} />}>
-                  <LyricsActiveIcon size={18} class="vy-lyrics-active" />
-                </Show>
-              </button>
+              <Show when={showLyrics()}>
+                <LyricsProviderButton class="fs-chip fs-chip--pill text-[13px] font-semibold text-white/95 hover:text-white" />
+              </Show>
               <PlayerMenu
                 class={`${chrome.replace('absolute z-1', '')}`}
                 showVolume={false}

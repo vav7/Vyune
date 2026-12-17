@@ -38,17 +38,17 @@ export function SongTitle(props: {
     <Show
       when={parts().tail}
       fallback={
-        <span class={`block min-w-0 truncate ${props.class ?? ''}`}>
+        <span class={`inline-block min-w-0 max-w-full truncate align-bottom ${props.class ?? ''}`}>
           {renderMain(props.title)}
         </span>
       }
     >
-      <span class={`flex min-w-0 items-center gap-[0.25em] overflow-hidden ${props.class ?? ''}`}>
+      <span class={`inline-flex min-w-0 max-w-full items-center gap-[0.25em] overflow-hidden ${props.class ?? ''}`}>
         <span class="min-w-0 shrink-0 truncate max-w-[75%] text-inherit font-inherit text-[length:inherit] leading-[inherit]">
           {renderMain(parts().main)}
         </span>
         <Marquee
-          class={`min-w-0 flex-1 text-inherit font-inherit text-[length:inherit] leading-[inherit] ${props.tailClass ?? ''}`}
+          class={`min-w-0 text-inherit font-inherit text-[length:inherit] leading-[inherit] ${props.tailClass ?? ''}`}
           render={() => (
             <Show when={props.href} fallback={<span class="text-inherit font-inherit">{parts().tail}</span>}>
               <PrefetchLink to={props.href!} class="truncate hover:underline text-inherit font-inherit" onClick={props.onClick}>

@@ -925,7 +925,7 @@ export async function getArtistPage(artistId) {
 function cleanBioText(text) {
   if (!text || typeof text !== 'string') return null;
   const cleaned = text
-    .replace(/(?:\r?\n|\s)*(?:Description\s+provided\s+by|From)\s+Wikipedia(?:,\s*the\s+free\s+encyclopedia)?\.?(?:\s*\([^)]*\))?\s*$/i, '')
+    .replace(/(?:\r?\n|\s)*(?:Description\s+provided\s+by|From)\s+Wikipedia[\s\S]*$/i, '')
     .replace(/(?:\r?\n|\s)*Wikipedia\.?\s*$/i, '')
     .trim();
   return cleaned || null;

@@ -113,6 +113,14 @@ textarea:focus-visible {
   scale: 0.9;
   transition-duration: 0.12s, 0.12s, 0.5s, 0.12s;
 }
+.fs-chip--pill {
+  display: inline-flex;
+  width: auto;
+  padding-inline: 14px;
+  border-radius: 9999px;
+  align-items: center;
+  gap: 6px;
+}
 
 /* Shuffle and repeat. When on, a vivid lit disc blooms behind the glyph — Apple Liquid Glass toggle. */
 .fs-key {

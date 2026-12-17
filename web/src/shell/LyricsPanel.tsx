@@ -102,6 +102,9 @@ function ProviderPicker(props: {
   onFindBest: () => void;
   loading: boolean;
   full: boolean;
+  inline?: boolean;
+  placement?: 'above-start' | 'above-end' | 'below-start' | 'below-end';
+  triggerClass?: string;
   romanization: boolean;
   translation: boolean;
   onRomanization: () => void;
@@ -121,33 +124,37 @@ function ProviderPicker(props: {
   const serving = createMemo(() => props.picked || props.result?.primary?.source || null);
   const alternates = createMemo(() => props.result?.alternates ?? []);
   const close = () => setAnchor(null);
-  return (
-    <div
-      class={
-        props.full
-          ? 'pointer-events-auto absolute top-4 left-0 z-20 flex items-center justify-between opacity-100 transition-opacity duration-500 group-data-[idle=true]:pointer-events-none group-data-[idle=true]:opacity-0'
-          : 'flex items-center justify-between gap-2 overflow-hidden px-6 pt-4 pb-1'
-      }
-    >
-      <div class="flex min-w-0 items-center gap-1.5">
-        <button
-          class="vy-chip-glass inline-flex min-w-0 items-center gap-1.5 rounded-[12px] px-3 py-1.5 type-callout-emphasized text-white/95 hover:text-white hover:bg-white/[0.16] transition-colors duration-200"
-          aria-haspopup="menu"
-          aria-label="Lyrics provider"
-          onClick={(e) => setAnchor(e.currentTarget)}
-        >
-          {serving() && <Icon of={Check} size={14} class="flex-none text-white" />}
-          <span class="max-w-32 truncate">{label()}</span>
-          {lyricsStore.syncOffsetMs !== 0 && (
-            <span class="font-mono text-[10px] text-amber-300 font-bold px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/30">
-              {lyricsStore.syncOffsetMs > 0 ? `+${(lyricsStore.syncOffsetMs / 1000).toFixed(2)}s` : `${(lyricsStore.syncOffsetMs / 1000).toFixed(2)}s`}
-            </span>
-          )}
-          {props.loading ? <LoadingDots small /> : <Icon of={ChevronDown} size={14} />}
-        </button>
-      </div>
+
+  const trigger = (
+    <>
+      <button
+        type="button"
+        class={
+          props.triggerClass ||
+          'vy-chip-glass inline-flex min-w-0 items-center gap-1.5 rounded-[12px] px-3 py-1.5 type-callout-emphasized text-white/95 hover:text-white hover:bg-white/[0.16] transition-colors duration-200'
+        }
+        data-glint={props.inline ? '' : undefined}
+        aria-haspopup="menu"
+        aria-label="Lyrics provider"
+        onClick={(e) => setAnchor(e.currentTarget)}
+      >
+        {serving() && <Icon of={Check} size={14} class="flex-none text-white" />}
+        <span class="max-w-32 truncate">{label()}</span>
+        {lyricsStore.syncOffsetMs !== 0 && (
+          <span class="font-mono text-[10px] text-amber-300 font-bold px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/30">
+            {lyricsStore.syncOffsetMs > 0 ? `+${(lyricsStore.syncOffsetMs / 1000).toFixed(2)}s` : `${(lyricsStore.syncOffsetMs / 1000).toFixed(2)}s`}
+          </span>
+        )}
+        {props.loading ? <LoadingDots small /> : <Icon of={ChevronDown} size={14} />}
+      </button>
       {anchor() && (
-        <Menu anchor={anchor()!} placement="below-end" onClose={close} label="Lyrics provider">
+        <Menu
+          anchor={anchor()!}
+          placement={props.placement ?? 'below-end'}
+          onClose={close}
+          label="Lyrics provider"
+          class="max-w-[calc(100vw-24px)] overflow-x-hidden"
+        >
           <MenuItem checked={!props.picked} onSelect={() => props.onPick(null)}>
             Best available
           </MenuItem>
@@ -185,7 +192,7 @@ function ProviderPicker(props: {
           ))}
           <MenuSeparator />
           <MenuHeader>Lyrics Timing Offset</MenuHeader>
-          <div class="flex flex-col gap-3 px-3 py-2.5 min-w-[276px] [font-family:var(--font-display)]">
+          <div class="flex w-full min-w-[236px] max-w-[258px] flex-col gap-3 overflow-hidden px-3 py-2.5 [font-family:var(--font-display)]">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-baseline gap-1.5">
                 <span class="text-[14px] font-semibold tracking-tight tabular-nums text-white">
@@ -270,6 +277,22 @@ function ProviderPicker(props: {
           </div>
         </Menu>
       )}
+    </>
+  );
+
+  if (props.inline) {
+    return trigger;
+  }
+
+  return (
+    <div
+      class={
+        props.full
+          ? 'pointer-events-auto absolute top-4 left-0 z-20 flex items-center justify-between opacity-100 transition-opacity duration-500 group-data-[idle=true]:pointer-events-none group-data-[idle=true]:opacity-0'
+          : 'flex items-center justify-between gap-2 overflow-hidden px-6 pt-4 pb-1'
+      }
+    >
+      <div class="flex min-w-0 items-center gap-1.5">{trigger}</div>
       <Show when={!props.full}>
         <div class="flex items-center gap-1.5">
           <button
@@ -293,6 +316,31 @@ function ProviderPicker(props: {
         </div>
       </Show>
     </div>
+  );
+}
+
+/** Compact provider & sync-offset trigger placed beside the fullscreen menu button. */
+export function LyricsProviderButton(props: { class?: string }) {
+  const { query, picked, pick, findBest } = useLyricsResult();
+  const result = createMemo<LyricsResult | null>(() =>
+    query.data?.status === 'ok' && query.data.primary?.lines?.length ? query.data : null,
+  );
+  return (
+    <ProviderPicker
+      result={result()}
+      picked={picked()}
+      onPick={pick}
+      onFindBest={findBest}
+      loading={query.isFetching}
+      full={true}
+      inline={true}
+      placement="above-end"
+      triggerClass={props.class}
+      romanization={lyricsStore.showRomanization}
+      translation={lyricsStore.showTranslation}
+      onRomanization={() => lyricsStore.setShowRomanization(!lyricsStore.showRomanization)}
+      onTranslation={() => lyricsStore.setShowTranslation(!lyricsStore.showTranslation)}
+    />
   );
 }
 
@@ -423,7 +471,7 @@ const VOCAL_MESSAGES = [
 ];
 
 /** The one-line lyric that sits above the seek bar in the full-screen player. Synced sheets only. */
-export function LyricPreview() {
+export function LyricPreview(props?: { cinema?: boolean }) {
   const { query } = useLyricsResult();
   const trackId = () => playerStore.current?.id;
   const duration = () => playerStore.current?.duration || 0;
@@ -668,7 +716,7 @@ export function LyricPreview() {
   return (
     <div
       ref={outer}
-      class="fs-oneline"
+      class={props?.cinema ? 'fs-oneline fs-oneline--cinema' : 'fs-oneline'}
       role="status"
       aria-live="polite"
       aria-label={state() === 'lyric' ? 'Current lyric' : 'Lyrics'}
@@ -707,13 +755,13 @@ export function LyricPreview() {
           )}
         </Show>
         <Show when={state() === 'instrumental'}>
-          <div class="inline-flex items-center gap-2 text-white/95 font-bold tracking-tight text-[15px]">
-            <svg class="size-4 text-white inline-block shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <div class={`inline-flex items-center gap-2 text-white/95 font-bold tracking-tight ${props?.cinema ? 'text-[18px] sm:text-[22px]' : 'text-[15px]'}`}>
+            <svg class={`${props?.cinema ? 'size-5' : 'size-4'} text-white inline-block shrink-0`} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M9 18V5l12-2v13" />
               <circle cx="6" cy="18" r="3" fill="currentColor" />
               <circle cx="18" cy="16" r="3" fill="currentColor" />
             </svg>
-            <span class="fs-oneline-words fs-oneline-words--solid text-[15px] font-bold">Instrumental break</span>
+            <span class={`fs-oneline-words fs-oneline-words--solid font-bold ${props?.cinema ? '!text-[18px] sm:!text-[22px]' : 'text-[15px]'}`}>Instrumental break</span>
           </div>
         </Show>
         <Show when={state() === 'vocals'}>
@@ -932,18 +980,20 @@ export function LyricsPanel(props: { variant?: 'panel' | 'full' }) {
 
   return (
     <div class={`${panel} ${full() ? fullSizes : ''}`}>
-      <ProviderPicker
-        result={result()}
-        picked={picked()}
-        onPick={pick}
-        onFindBest={findBest}
-        loading={query.isFetching}
-        full={full()}
-        romanization={romanization()}
-        translation={translation()}
-        onRomanization={() => lyricsStore.setShowRomanization(!romanization())}
-        onTranslation={() => lyricsStore.setShowTranslation(!translation())}
-      />
+      <Show when={!full()}>
+        <ProviderPicker
+          result={result()}
+          picked={picked()}
+          onPick={pick}
+          onFindBest={findBest}
+          loading={query.isFetching}
+          full={false}
+          romanization={romanization()}
+          translation={translation()}
+          onRomanization={() => lyricsStore.setShowRomanization(!romanization())}
+          onTranslation={() => lyricsStore.setShowTranslation(!translation())}
+        />
+      </Show>
       <Show
         when={hasTrack()}
         fallback={

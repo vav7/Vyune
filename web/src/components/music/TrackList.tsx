@@ -185,7 +185,7 @@ function RowBase(props: RowProps) {
         {/* The text column must be allowed to shrink, or a long title pushes the
             row's other cells out of the grid instead of being truncated. */}
         <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
-          <div class="flex min-w-0 items-center gap-1.5">
+          <div class="flex min-w-0 items-center">
             <span class={`min-w-0 truncate type-body ${current() ? 'text-[#fa2d4f] font-semibold' : 'text-primary'}`}>{track().title}</span>
             <Show when={track().explicit}>
               <ExplicitBadge />

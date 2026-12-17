@@ -93,7 +93,7 @@ function SocialBrandGlyph(props: { kind: string }) {
   }
 }
 
-const sectionHeading = 'text-[24px] leading-[1.2] font-bold tracking-[-0.026em] text-primary';
+const sectionHeading = 'text-[27px] sm:text-[28px] leading-[1.15] font-bold tracking-[-0.028em] text-primary';
 
 /** The discography's segmented control (report §6 tokens). */
 function Segmented(props: { value: string; onChange: (v: (typeof FILTERS)[number]) => void }) {
@@ -294,7 +294,7 @@ export default function ArtistPage() {
         };
 
         const cleanDescription = (artist.description || '')
-          .replace(/(?:\r?\n|\s)*(?:Description\s+provided\s+by|From)\s+Wikipedia(?:,\s*the\s+free\s+encyclopedia)?\.?(?:\s*\([^)]*\))?\s*$/i, '')
+          .replace(/(?:\r?\n|\s)*(?:Description\s+provided\s+by|From)\s+Wikipedia[\s\S]*$/i, '')
           .replace(/(?:\r?\n|\s)*Wikipedia\.?\s*$/i, '')
           .trim();
 
@@ -320,10 +320,10 @@ export default function ArtistPage() {
 
               <Show when={artist.topSongs.length > 0 || newest()}>
                 <section class="artist-rise -mt-4 max-sm:mt-0 mx-(--body-gutter)" style={{ '--i': 0 }} aria-label="Top Songs and Latest Release">
-                  <div class={`grid gap-6 ${newest() && artist.topSongs.length > 0 ? 'lg:grid-cols-[minmax(0,1fr)_270px] items-stretch' : 'grid-cols-1'}`}>
+                  <div class={`grid gap-6 ${newest() && artist.topSongs.length > 0 ? 'lg:grid-cols-[minmax(0,1fr)_232px] items-start' : 'grid-cols-1'}`}>
                     <Show when={artist.topSongs.length > 0}>
                       <div class="min-w-0 flex flex-col">
-                        <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+                        <div class="mb-4 flex min-h-[34px] flex-wrap items-center justify-between gap-3">
                           <div class="flex min-w-0 items-center gap-2.5">
                             <h2 class={sectionHeading}>Top Songs</h2>
                             <button
@@ -364,28 +364,28 @@ export default function ArtistPage() {
                     <Show when={newest()}>
                       {(latest) => (
                         <aside class="min-w-0 flex flex-col" aria-label="Latest Release">
-                          <h2 class={`mb-4 ${sectionHeading}`}>Latest Release</h2>
+                          <h2 class={`mb-4 flex min-h-[34px] items-center ${sectionHeading}`}>Latest Release</h2>
                           <PrefetchLink
                             to={albumHref(latest().id) ?? '#'}
                             hint={{ title: latest().title, thumb: latest().thumb, subtitle: latest().subtitle }}
-                            class="group/latest vy-glass-pane flex flex-1 flex-col justify-between gap-3 rounded-[14px] p-3.5 transition-colors duration-200 hover:bg-white/[0.10] max-lg:flex-row max-lg:items-center"
+                            class="group/latest vy-glass-pane flex flex-col gap-2.5 rounded-[14px] px-3.5 pt-4 pb-3.5 transition-colors duration-200 hover:bg-white/[0.10] max-lg:flex-row max-lg:items-center max-lg:p-3"
                           >
-                            <div class="w-full overflow-hidden rounded-[8px] max-lg:w-28 max-lg:shrink-0">
+                            <div class="w-full overflow-hidden rounded-[8px] max-lg:w-24 max-lg:shrink-0">
                               <Artwork
                                 src={latest().thumb}
-                                displayWidth={270}
+                                displayWidth={232}
                                 aspect={1}
                                 radius="8px"
                                 class="size-full transition-transform duration-300 group-hover/latest:scale-[1.03]"
                               />
                             </div>
-                            <div class="min-w-0 flex flex-col gap-1 pt-1">
+                            <div class="min-w-0 flex flex-col gap-0.5">
                               <Show when={latest().year || latest().type}>
                                 <span class="type-caption-1 font-semibold uppercase tracking-[0.08em] text-secondary">
                                   {[latest().year, latest().type].filter(Boolean).join(' · ')}
                                 </span>
                               </Show>
-                              <span class="line-clamp-2 text-[16px] font-bold text-primary group-hover/latest:underline">
+                              <span class="line-clamp-2 text-[15px] leading-[1.25] font-bold text-primary group-hover/latest:underline">
                                 {latest().title}
                               </span>
                             </div>
@@ -444,7 +444,7 @@ export default function ArtistPage() {
               {(artist.videos || []).length > 0 && (
                 <section class="artist-rise pt-9" style={{ '--i': (artist.sections || []).length + 2 }} aria-label="Music Videos">
                   <div class="mx-(--body-gutter) mb-4 flex min-h-[26px] items-center gap-2.5">
-                    <Icon of={Film} size={20} class="text-secondary" />
+                    <Icon of={Film} size={24} class="text-secondary" />
                     <h2 class={sectionHeading}>Music Videos</h2>
                   </div>
                   <ShelfScroller kind="video">
@@ -465,7 +465,7 @@ export default function ArtistPage() {
               {(artist.liveVideos || []).length > 0 && (
                 <section class="artist-rise pt-9" style={{ '--i': (artist.sections || []).length + 3 }} aria-label="Live Performances">
                   <div class="mx-(--body-gutter) mb-4 flex min-h-[26px] items-center gap-2.5">
-                    <Icon of={Tv} size={20} class="text-secondary" />
+                    <Icon of={Tv} size={24} class="text-secondary" />
                     <h2 class={sectionHeading}>Live Performances</h2>
                   </div>
                   <ShelfScroller kind="video">

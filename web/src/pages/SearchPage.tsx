@@ -16,6 +16,7 @@ import { useNavigate, useSearchParams } from '@solidjs/router';
 import { ListEnd, Play, X } from 'lucide-solid';
 import { Icon } from '@/components/icons/Icon';
 import { PrefetchLink } from '@/components/PrefetchLink';
+import { ExplicitBadge } from '@/components/music/ExplicitBadge';
 import { Artwork } from '@/components/music/Artwork';
 import { TrackMenu } from '@/components/music/TrackMenu';
 import { formatDuration, hrefFor } from '@/components/music/links';
@@ -106,10 +107,10 @@ function SongRow(props: { track: Track; onPlay: () => void; active?: boolean }) 
           </Show>
         </div>
         <div class="flex min-w-0 flex-1 flex-col">
-          <span class="flex items-center gap-1.5">
-            <span class={`truncate type-body ${current() ? 'text-primary font-semibold' : ''}`}>{props.track.title}</span>
+          <span class="inline-flex min-w-0 max-w-full items-center gap-1">
+            <span class={`min-w-0 truncate type-body ${current() ? 'text-primary font-semibold' : ''}`}>{props.track.title}</span>
             <Show when={props.track.explicit}>
-              <span class="grid h-[14px] w-[14px] flex-none place-items-center rounded-[3px] bg-white/[0.28] text-[9px] font-bold leading-none text-black/80" title="Explicit">E</span>
+              <ExplicitBadge size={12} />
             </Show>
           </span>
           <span class="truncate type-callout text-secondary">{meta()}</span>
