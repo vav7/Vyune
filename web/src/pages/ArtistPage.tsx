@@ -24,8 +24,6 @@ import type { ArtistVideoItem, DiscoItem, Track } from '@/lib/types';
 import { AppleArtistBanner } from '@/components/music/AppleArtistBanner';
 import { setPageArtStore } from '@/lib/pageArt';
 import { getNavHint } from '@/lib/navHint';
-import { ArtistSkeleton } from '@/skeletons/PageSkeletons';
-import { ShelfSkeleton } from '@/skeletons/ShelfSkeleton';
 
 const FILTERS = ['All', 'Albums', 'Singles'] as const;
 
@@ -210,15 +208,16 @@ export default function ArtistPage() {
         <Show when={!query.isError} fallback={<LoadError error={query.error} onRetry={() => void query.refetch()} />}>
           <Show
             when={hint()}
-            fallback={<ArtistSkeleton />}
+            fallback={
+              <div class="grid min-h-[55vh] place-items-center" aria-busy="true" aria-label="Loading artist">
+                <div class="size-7 animate-spin rounded-full border-2 border-white/15 border-t-white/80" />
+              </div>
+            }
           >
             {(h) => (
               <div class="relative z-[1] animate-fade-in">
-                <div class="relative -mt-8 max-sm:-mt-[var(--mobile-top-bar-height)]">
+                <div class="relative max-sm:-mt-[var(--mobile-top-bar-height)]">
                   <AppleArtistBanner name={h().title} thumb={h().thumb} onMotionVideo={setMotionVideo} onPalette={onArtistPalette} />
-                </div>
-                <div class="-mt-4 max-sm:mt-0">
-                  <ShelfSkeleton kind="tracks" />
                 </div>
               </div>
             )}
@@ -314,7 +313,7 @@ export default function ArtistPage() {
           <div class="relative">
             <div class="relative z-[1]">
               {/* The hero: big, the whole motion in view, the name pinned bottom-left. */}
-              <div class="relative -mt-8 max-sm:-mt-[var(--mobile-top-bar-height)]">
+              <div class="relative max-sm:-mt-[var(--mobile-top-bar-height)]">
               <AppleArtistBanner name={artist.name} thumb={artist.thumb} onMotionVideo={setMotionVideo} onPalette={onArtistPalette} />
               </div>
 
@@ -363,7 +362,7 @@ export default function ArtistPage() {
 
                     <Show when={newest()}>
                       {(latest) => (
-                        <aside class="min-w-0 flex flex-col mt-2.5 lg:mt-3" aria-label="Latest Release">
+                        <aside class="min-w-0 flex flex-col mt-4 lg:mt-9" aria-label="Latest Release">
                           <h2 class={`mb-4 flex min-h-[34px] items-center ${sectionHeading}`}>Latest Release</h2>
                           <PrefetchLink
                             to={albumHref(latest().id) ?? '#'}

@@ -64,7 +64,7 @@ export function HomeHero(props: { tracks: Track[] }) {
   return (
     <Show when={current()} fallback={<div class="min-h-[clamp(340px,50vh,500px)]" aria-hidden="true" />}>
       <section
-        class="hero-stage relative isolate -mt-8 overflow-hidden max-sm:-mt-[var(--mobile-top-bar-height)]"
+        class="hero-stage relative isolate overflow-hidden max-sm:-mt-[var(--mobile-top-bar-height)]"
         aria-roledescription="carousel"
         aria-label="Featured today"
       >

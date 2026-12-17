@@ -33,8 +33,8 @@ import { AsyncResolver, TTLCache, safeFetch } from './cache.js';
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 
-const WIDE_WIDTH = 2400;
-const BANNER_WIDTH = 2400;
+const WIDE_WIDTH = 1600;
+const BANNER_WIDTH = 1600;
 const LOGO_WIDTH = 1000;
 const APPLE_CATALOG = 'https://amp-api.music.apple.com/v1/catalog';
 const APPLE_STOREFRONT = (process.env.APPLE_STOREFRONT || 'us').toLowerCase();

@@ -11,7 +11,6 @@ import { detailButton } from '@/components/music/DetailHeader';
 import { formatDuration } from '@/components/music/links';
 import { playTrack } from '@/components/music/play';
 import type { Track } from '@/lib/types';
-import { SkeletonBlock, SkeletonLine } from '@/components/Skeleton';
 
 export default function TrackSharePage() {
   const params = useParams();
@@ -67,10 +66,8 @@ export default function TrackSharePage() {
       )}
       </Show>
     }>
-      <div class="mx-auto flex max-w-md flex-col items-center pt-16" aria-busy="true">
-        <SkeletonBlock width="224px" height="224px" radius="var(--radius-artwork-large)" />
-        <SkeletonLine lineHeight={32} fontSize={26} width="220px" style={{ 'margin-top': '24px' }} />
-        <SkeletonLine lineHeight={16} fontSize={13} width="140px" style={{ 'margin-top': '6px' }} />
+      <div class="grid min-h-[55vh] place-items-center" aria-busy="true" aria-label="Loading track">
+        <div class="size-7 animate-spin rounded-full border-2 border-white/15 border-t-white/80" />
       </div>
     </Show>
   );

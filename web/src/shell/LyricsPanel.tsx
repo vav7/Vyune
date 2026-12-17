@@ -910,9 +910,7 @@ function PlainLyrics(props: { lines: LyricsLine[]; source: string; full: boolean
         class="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
       >
         <div
-          class={`mx-auto w-full ${props.full ? 'max-w-[46rem]' : 'max-w-[34rem]'} px-6 sm:px-8 antialiased ${
-            props.full ? 'pt-[34%] pb-40' : 'pt-4 pb-24'
-          }`}
+          class={`mx-auto w-full ${props.full ? 'max-w-[46rem] px-6 sm:px-8 pt-[34%] pb-40' : 'max-w-[34rem] px-3.5 sm:px-4 pt-4 pb-24'} antialiased`}
           style={{
             'font-family': 'var(--font-lyrics)',
             'font-synthesis': 'none',

@@ -15,9 +15,10 @@
  * the YouTube Music artist picture.
  */
 
-import { createEffect, createMemo, createSignal, onCleanup, Show, For } from 'solid-js';
+import { createEffect, createMemo, createSignal, onCleanup, Show } from 'solid-js';
 import { useQuery } from '@tanstack/solid-query';
 import { api, proxiedImg } from '@/lib/api';
+import { ImageFrost } from './ImageFrost';
 import { attachHlsClip, type ClipHandle } from '@/lib/hlsClip';
 import { useTier } from '@/lib/perf';
 import type { AppleArtistArt } from '@/lib/types';
@@ -165,74 +166,38 @@ export function AppleArtistBanner(props: BannerProps) {
     onCleanup(() => props.onMotionVideo?.(null));
   });
 
-  // More HD pictures for the slideshow, asked for only when Apple has no clip.
-  // Asked for right away, in parallel with Apple (the server keeps it for 12 hours): the slideshow never waits.
-  const wantsExtras = () => !still();
-  const extraQuery = useQuery(() => ({
-    queryKey: ['artist-images', name()],
-    queryFn: ({ signal }: { signal: AbortSignal }) => api.artistImages(name(), signal),
-    staleTime: 12 * 3600_000,
-    retry: false,
-    enabled: !!name() && wantsExtras(),
-  }));
-
+  // Fast, single HD WebP/high-res banner — no slow multi-image blurry slideshow.
   const wideSource = () => {
     const value = art();
     const banner = value?.banner || value?.wide || null;
     const aspect = value?.bannerAspect || value?.wideAspect || 0;
-    // Apple sometimes labels a square artist portrait as both "banner" and
-    // "wide". Prefer the actual landscape motion frame when it happens.
-    return banner && aspect >= 1.35 ? banner : value?.widePreview || value?.preview || banner;
+    if (banner && aspect >= 1.35) return banner;
+    if (value?.widePreview) return value.widePreview;
+    return null;
   };
-  const hasWide = () => !!wideSource();
-  const allStills = () => {
-    const ws = wideSource();
-    const th = thumb();
-    const arr = [
-      ws,
-      th || null,
-      art()?.widePreview && art()?.widePreview !== ws ? art()?.widePreview : null,
-      art()?.preview && art()?.preview !== ws ? art()?.preview : null,
-      ...(extraQuery.data?.images ?? []),
-      !hasWide() && !th ? (art()?.square || art()?.hero || null) : null,
-    ].filter((src): src is string => !!src);
-    return [...new Set(arr)].slice(0, 6);
+  const ytLandscape = () => {
+    const raw = thumb();
+    if (!raw) return null;
+    // YouTube banner URLs with wide dimensions (=w1920-h800...) stay landscape HD
+    if (/=w\d+-h\d+/i.test(raw)) {
+      const m = raw.match(/=w(\d+)-h(\d+)/i);
+      if (m && Number(m[1]) / Math.max(1, Number(m[2])) >= 1.35) return raw;
+    }
+    return null;
   };
-  // With a clip on the way there is one still — the one it grows out of — and
-  // it never changes, so neither the picture nor the page's colour wanders.
-  const slideSources = () => (motionSource() && !still() ? allStills().slice(0, 1) : allStills());
-  const slides = () => slideSources().map(proxiedImg);
-  const [activeSlide, setActiveSlide] = createSignal(0);
-  const [previousSlide, setPreviousSlide] = createSignal<number | null>(null);
-
-  // A slow slideshow: each picture stays about 10 seconds and melts into the
-  // next over 3.5. The picture that is leaving stays fully opaque underneath
-  // until the new one has arrived, so the page never dips towards black.
-  createEffect(() => {
-    setActiveSlide(0);
-    setPreviousSlide(null);
-    if (still() || slides().length < 2) return;
-    const timer = window.setInterval(() => {
-      setActiveSlide((current) => {
-        setPreviousSlide(current);
-        return (current + 1) % slides().length;
-      });
-    }, 10_000);
-    onCleanup(() => window.clearInterval(timer));
-  });
+  const primaryBanner = () => wideSource() || ytLandscape() || art()?.banner || thumb() || art()?.square || art()?.hero || null;
+  const hasWide = () => !!(wideSource() || ytLandscape());
+  const bannerImg = () => (primaryBanner() ? proxiedImg(primaryBanner()!) : null);
 
   const background = () => art()?.background ?? null;
-  const paletteSource = () => {
-    const ss = slideSources();
-    return ss[Math.min(activeSlide(), Math.max(0, ss.length - 1))] || wideSource() || thumb() || null;
-  };
+  const paletteSource = () => primaryBanner() || null;
   createEffect(() => {
     props.onPalette?.({ artwork: paletteSource() });
   });
 
-  const posterSource = () => art()?.widePreview || art()?.preview || wideSource();
-  const poster = () => posterSource() ? proxiedImg(posterSource()!) : null;
-  const logo = () => art()?.logo ? proxiedImg(art()!.logo!) : null;
+  const posterSource = () => art()?.widePreview || art()?.preview || primaryBanner();
+  const poster = () => (posterSource() ? proxiedImg(posterSource()!) : null);
+  const logo = () => (art()?.logo ? proxiedImg(art()!.logo!) : null);
   const displayName = () => art()?.name || name();
 
   return (
@@ -240,64 +205,55 @@ export function AppleArtistBanner(props: BannerProps) {
       class="relative"
       data-apple-banner={art() ? true : undefined}
     >
-      {/* The band keeps the clip's own 16:9 so the whole motion is on screen;
-          its bottom edge melts into the page (and into the frosted copy of the
-          clip behind it). */}
+      {/* Clean full-width hero banner: crisp HD landscape or sharp portrait over frosted backdrop, zero blurry slideshow */}
       <div
         class="relative w-full overflow-hidden [mask-image:linear-gradient(180deg,#000_0%,#000_56%,rgba(0,0,0,0.82)_68%,rgba(0,0,0,0.52)_80%,rgba(0,0,0,0.2)_91%,transparent_100%)]"
         style={{ 'aspect-ratio': '16 / 9', 'min-height': 'clamp(340px, 52vh, 560px)', 'max-height': '88dvh' }}
       >
         <div class="absolute inset-0 hero-settle">
-        <Show when={!stillsGone()}>
-          <For each={slides()}>
-            {(src, index) => (
-              <div
-                // The arriving slide fades in on top; the leaving one holds at full opacity below it, then is dropped.
-                class={`absolute inset-0 ${
-                  index() === activeSlide()
-                    ? `${previousSlide() === null ? 'animate-[slide-in_900ms_ease-out_both]' : 'animate-[slide-in_3500ms_ease-in-out_both]'} z-[2]`
-                    : index() === previousSlide()
-                    ? 'z-[1] opacity-100 transition-none'
-                    : 'z-0 opacity-0 transition-none'
-                }`}
-                aria-hidden="true"
-              >
+          <Show when={!stillsGone() && bannerImg()}>
+            {(src) => (
+              <>
+                <Show when={!hasWide()}>
+                  <ImageFrost src={primaryBanner()!} dim={0.34} />
+                </Show>
                 <img
-                  src={src}
+                  src={src()}
                   alt=""
                   referrerPolicy="no-referrer"
                   decoding="async"
-                  fetchpriority={index() === 0 ? 'high' : 'auto'}
-                  class={`absolute inset-0 size-full ${hasWide() ? 'object-cover object-[center_30%]' : 'object-contain object-center'} ${!motionSource() ? 'motion-safe:animate-artist-drift' : ''}`}
+                  fetchpriority="high"
+                  class={`absolute inset-0 z-[1] size-full transition-opacity duration-500 ${
+                    hasWide() ? 'object-cover object-[center_28%]' : 'object-contain object-center'
+                  }`}
                 />
-              </div>
+              </>
             )}
-          </For>
-        </Show>
+          </Show>
 
-        <Show when={motionSource() && !still()}>
-          <video
-            ref={clip.setElement}
-            poster={poster() ?? undefined}
-            muted
-            loop
-            playsinline
-            autoplay
-            preload="auto"
-            aria-hidden="true"
-            class={`absolute inset-0 z-[3] size-full ${wideClip() ? 'object-cover object-[center_30%]' : 'object-contain object-center'} transition-opacity duration-[1400ms] ease-in-out ${motionReady() ? 'opacity-100' : 'opacity-0'}`}
-            onPlaying={() => setMotionReady(true)}
-            onCanPlay={(e) => {
-              if (tabVisible() && !still()) e.currentTarget.play().catch(() => undefined);
-            }}
-            onError={() => setMotionReady(false)}
-          />
-        </Show>
+          <Show when={motionSource() && !still()}>
+            <video
+              ref={clip.setElement}
+              poster={poster() ?? undefined}
+              muted
+              loop
+              playsinline
+              autoplay
+              preload="auto"
+              aria-hidden="true"
+              class={`absolute inset-0 z-[3] size-full ${wideClip() ? 'object-cover object-[center_30%]' : 'object-contain object-center'} transition-opacity duration-[1200ms] ease-in-out ${motionReady() ? 'opacity-100' : 'opacity-0'}`}
+              onPlaying={() => setMotionReady(true)}
+              onCanPlay={(e) => {
+                if (tabVisible() && !still()) e.currentTarget.play().catch(() => undefined);
+              }}
+              onError={() => setMotionReady(false)}
+            />
+          </Show>
         </div>
 
-        {/* A soft scrim, only where the name sits. */}
+        {/* Soft readability scrim only along the bottom text edge */}
         <div
-          class="pointer-events-none absolute inset-0 z-[2] bg-[linear-gradient(180deg,rgba(0,0,0,0.30)_0%,transparent_26%,transparent_52%,rgba(0,0,0,0.66)_100%)]"
+          class="pointer-events-none absolute inset-0 z-[2] bg-[linear-gradient(180deg,rgba(0,0,0,0.22)_0%,transparent_28%,transparent_54%,rgba(0,0,0,0.62)_100%)]"
           aria-hidden="true"
         />
       </div>

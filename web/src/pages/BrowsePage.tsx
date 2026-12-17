@@ -6,7 +6,6 @@ import { PageHeader } from '@/components/PageHeader';
 import { CategoryTiles } from '@/components/music/CategoryTiles';
 import { TrackShelf } from '@/components/music/ShelfView';
 import { LoadError } from '@/components/music/States';
-import { ShelfSkeleton } from '@/skeletons/ShelfSkeleton';
 import { api } from '@/lib/api';
 
 export default function BrowsePage() {
@@ -19,7 +18,9 @@ export default function BrowsePage() {
     <>
       <PageHeader title="Browse" />
       <Show when={charts.isPending && !charts.data}>
-        <ShelfSkeleton kind="tracks" />
+        <div class="grid min-h-[45vh] place-items-center" aria-busy="true" aria-label="Loading browse">
+          <div class="size-7 animate-spin rounded-full border-2 border-white/15 border-t-white/80" />
+        </div>
       </Show>
       <Show when={(charts.data?.tracks?.length ?? 0) > 0}>
         <TrackShelf title="Trending Tracks" tracks={charts.data!.tracks} />

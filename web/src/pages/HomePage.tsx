@@ -12,7 +12,6 @@ import { queryClient } from '@/lib/queryClient';
 import { setNavHint } from '@/lib/navHint';
 import { prewarmArtworkColor } from '@/lib/artworkColor';
 import { playerStore } from '@/store/player';
-import { ShelfSkeleton } from '@/skeletons/ShelfSkeleton';
 
 /** A "Quick Play" banner row of the user's recently played tracks — instant recall. */
 function RecentlyPlayed() {
@@ -126,12 +125,9 @@ export default function HomePage() {
     <>
       <h1 class="sr-only">Home</h1>
       <Show when={home.isPending && !home.data}>
-        <div class="hero-skeleton" aria-hidden="true">
-          <i />
-          <i />
-          <i />
+        <div class="grid min-h-[60vh] place-items-center" aria-busy="true" aria-label="Loading Home">
+          <div class="size-7 animate-spin rounded-full border-2 border-white/15 border-t-white/80" />
         </div>
-        <ShelfSkeleton kind="tracks" />
       </Show>
       <HomeHero tracks={[...globalTracks(), ...(charts()?.tracks || [])]} />
 
