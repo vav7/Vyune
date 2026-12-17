@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import { PlayIcon, ShuffleIcon } from '@/components/icons/Transport';
 import { Artwork } from '@/components/music/Artwork';
 import { AppleMotionArtwork } from '@/components/music/AppleMotionArtwork';
@@ -23,17 +23,7 @@ export function HomeHero(props: { tracks: Track[] }) {
     return props.tracks.filter((t) => t.thumb && !seen.has(t.id) && seen.add(t.id)).slice(0, SLIDES);
   });
   const [index, setIndex] = createSignal(0);
-  const [armed, setArmed] = createSignal(false);
   const current = () => slides()[Math.min(index(), Math.max(0, slides().length - 1))];
-
-  onMount(() => {
-    const idle = window as Window & {
-      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
-      cancelIdleCallback?: (handle: number) => void;
-    };
-    const id = idle.requestIdleCallback ? idle.requestIdleCallback(() => setArmed(true), { timeout: 1800 }) : window.setTimeout(() => setArmed(true), 900);
-    onCleanup(() => (idle.cancelIdleCallback ? idle.cancelIdleCallback(id) : window.clearTimeout(id)));
-  });
 
   // Reliable timer-based auto-advance so slides never get stuck on hover or missing CSS keyframes.
   createEffect(() => {
@@ -78,10 +68,22 @@ export function HomeHero(props: { tracks: Track[] }) {
         aria-roledescription="carousel"
         aria-label="Featured today"
       >
-        {/* Clean subtle top-to-bottom readability scrim — single AppBackground layer behind it, no double blur */}
+        {/* Full-bleed Apple Motion Art hero backdrop when Apple provides motion art + soft contrast scrims */}
         <div class="pointer-events-none absolute inset-0 -z-1 overflow-hidden">
-          <div class="absolute inset-0 bg-[linear-gradient(90deg,rgba(0,0,0,0.42)_0%,rgba(0,0,0,0.08)_50%,transparent_100%)]" />
-          <div class="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-[rgba(7,7,8,0.55)]" />
+          <Show keyed when={current()}>
+            {(track) => (
+              <AppleMotionArtwork
+                track={track}
+                srcOverride={track.motionUrl}
+                banner
+                appleOnly
+                alwaysPlay
+                class="opacity-55 scale-110 blur-[24px] saturate-[1.5]"
+              />
+            )}
+          </Show>
+          <div class="absolute inset-0 bg-[linear-gradient(90deg,rgba(0,0,0,0.48)_0%,rgba(0,0,0,0.14)_52%,rgba(0,0,0,0.2)_100%)]" />
+          <div class="absolute inset-0 bg-gradient-to-b from-black/25 via-transparent to-[rgba(7,7,8,0.68)]" />
         </div>
 
         <div class="hero-grid mx-auto grid min-h-[clamp(600px,88vh,880px)] max-w-[1680px] grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] items-center gap-x-[clamp(24px,4vw,80px)] px-(--body-gutter) pt-28 pb-20 max-lg:grid-cols-1 max-lg:justify-items-start max-lg:gap-y-8 max-lg:pt-24">
@@ -151,9 +153,7 @@ export function HomeHero(props: { tracks: Track[] }) {
                 <div class="hero-poster relative aspect-square w-full overflow-hidden rounded-[10px] shadow-[0_30px_80px_-18px_rgba(0,0,0,0.9),0_12px_28px_-6px_rgba(0,0,0,0.65)] border border-white/14">
                   <Artwork src={track.thumb} track={track} displayWidth={800} radius="10px" eager class="size-full rounded-[10px]" />
                   <div class="absolute inset-0 overflow-hidden rounded-[10px]">
-                    <Show when={armed()}>
-                      <AppleMotionArtwork track={track} appleOnly />
-                    </Show>
+                    <AppleMotionArtwork track={track} srcOverride={track.motionUrl} appleOnly alwaysPlay />
                   </div>
                   <div class="pointer-events-none absolute inset-0 rounded-[10px] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),inset_0_0_0_0.5px_rgba(255,255,255,0.12)]" />
                 </div>

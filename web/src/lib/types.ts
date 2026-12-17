@@ -26,6 +26,8 @@ export interface Track {
   isVideo?: boolean;
   /** Play the original video's own audio directly (Artist MV / Live) and stop when done. */
   originalVideoSound?: boolean;
+  /** Optional Apple Music motion artwork HLS/MP4 URL if already known. */
+  motionUrl?: string | null;
 }
 
 export interface Card {
@@ -36,6 +38,8 @@ export interface Card {
   thumb?: string | null;
   /** Monthly audience or subscribers, parsed by the server (artist cards). */
   audience?: number | null;
+  /** Optional Apple Music motion artwork HLS/MP4 URL. */
+  motionUrl?: string | null;
 }
 
 export interface Playlist {

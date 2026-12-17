@@ -7,9 +7,11 @@ import { playerStore } from '@/store/player';
 import { useTier } from '@/lib/perf';
 
 interface AppleMotionArtworkProps {
-  track: Track;
+  track?: Track;
+  srcOverride?: string | null;
   mode?: string;
   banner?: boolean;
+  alwaysPlay?: boolean;
   onVideo?: (video: HTMLVideoElement | null) => void;
   onAspect?: (aspect: number) => void;
   onReady?: (ready: boolean) => void;
@@ -19,28 +21,62 @@ interface AppleMotionArtworkProps {
 
 /**
  * Lightweight, premium Apple Motion Artwork player.
- * Plays official animated album art seamlessly stretched to the poster/banner container.
+ * Plays official animated album art seamlessly stretched to the poster/banner/card container.
  * Zero CPU canvas readbacks, zero 60fps drift overhead, pure hardware-accelerated playback.
  */
 export function AppleMotionArtwork(props: AppleMotionArtworkProps) {
+  const [wrapEl, setWrapEl] = createSignal<HTMLDivElement | null>(null);
   const [videoEl, setVideoEl] = createSignal<HTMLVideoElement | null>(null);
   const [loaded, setLoaded] = createSignal(false);
+  const [inView, setInView] = createSignal(true);
+  const [tabVisible, setTabVisible] = createSignal(
+    typeof document !== 'undefined' ? document.visibilityState === 'visible' : true,
+  );
   const tier = useTier();
 
+  createEffect(() => {
+    const onVisibility = () => setTabVisible(document.visibilityState === 'visible');
+    document.addEventListener('visibilitychange', onVisibility);
+    onCleanup(() => document.removeEventListener('visibilitychange', onVisibility));
+  });
+
+  createEffect(() => {
+    const container = wrapEl();
+    if (!container || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) setInView(entry.isIntersecting);
+      },
+      { threshold: 0.01 },
+    );
+    observer.observe(container);
+    onCleanup(() => observer.disconnect());
+  });
+
   const motionQuery = useQuery(() => ({
-    queryKey: ['apple-motion-v2', props.track.id, props.track.title, (props.track.artists || []).join('|'), props.track.album],
-    queryFn: ({ signal }: { signal: AbortSignal }) => api.appleMotion(props.track, signal),
+    queryKey: [
+      'apple-motion-v2',
+      props.track?.id,
+      props.track?.title,
+      (props.track?.artists || []).join('|'),
+      props.track?.album,
+    ],
+    queryFn: ({ signal }: { signal: AbortSignal }) => api.appleMotion(props.track!, signal),
     staleTime: 24 * 60 * 60_000,
     gcTime: 48 * 60 * 60_000,
     retry: 1,
-    enabled: !!props.track?.title,
+    enabled: !props.srcOverride && !!props.track?.title,
   }));
 
   const motionUrl = () => {
+    if (props.srcOverride) return props.srcOverride;
     const data = motionQuery.data;
     if (!data) return null;
     return data.url || data.mv?.url || data.mvs?.[0]?.url || null;
   };
+
+  const shouldPlay = () => tabVisible() && inView() && (props.alwaysPlay || playerStore.playing);
 
   const aspect = () => {
     const data = motionQuery.data;
@@ -77,7 +113,7 @@ export function AppleMotionArtwork(props: AppleMotionArtworkProps) {
       }
       handle = h;
       props.onVideo?.(el);
-      if (playerStore.playing) {
+      if (shouldPlay()) {
         el.play().catch(() => {});
       }
     });
@@ -92,11 +128,11 @@ export function AppleMotionArtwork(props: AppleMotionArtworkProps) {
     });
   });
 
-  // Sync play/pause with audio player
+  // Sync playback with active audio player or ambient alwaysPlay mode
   createEffect(() => {
     const el = videoEl();
     if (!el) return;
-    if (playerStore.playing && document.visibilityState === 'visible') {
+    if (shouldPlay()) {
       el.play().catch(() => {});
     } else {
       el.pause();
@@ -106,6 +142,7 @@ export function AppleMotionArtwork(props: AppleMotionArtworkProps) {
   return (
     <Show when={motionUrl() && tier.motion}>
       <div
+        ref={setWrapEl}
         class={`relative size-full overflow-hidden ${props.class || ''}`}
         style={props.banner ? { width: '100%', height: '100%' } : undefined}
       >

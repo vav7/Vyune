@@ -47,7 +47,7 @@ const CHROME = `
     -ms-overflow-style: none !important;
     width: 100% !important;
     max-width: 100% !important;
-    padding-inline-start: 20px !important;
+    padding-inline-start: 28px !important;
     padding-inline-end: 32px !important;
     --lyrics-scroll-padding-top: 34% !important;
     --lyplus-font-size-base: var(--vy-size, clamp(40px, 3.4vw, 48px)) !important;
@@ -69,8 +69,8 @@ const CHROME = `
     height: 0 !important;
   }
   :host([data-compact]) .lyrics-container {
-    padding-inline-start: 24px !important;
-    padding-inline-end: 24px !important;
+    padding-inline-start: 26px !important;
+    padding-inline-end: 20px !important;
   }
   .lyrics-word.glowing,
   .lyrics-word.char-rise,
@@ -169,8 +169,8 @@ const CHROME = `
   .lyrics-container {
     width: 100% !important;
     max-width: 100% !important;
-    padding-inline-start: 12px !important;
-    padding-inline-end: 40px !important;
+    padding-inline-start: 28px !important;
+    padding-inline-end: 32px !important;
     box-sizing: border-box !important;
     overflow-x: visible !important;
   }
@@ -196,14 +196,14 @@ const CHROME = `
     padding-inline-end: 28px !important;
   }
   :host([data-compact]) .lyrics-container {
-    padding-inline-start: 4px !important;
-    padding-inline-end: 12px !important;
+    padding-inline-start: 26px !important;
+    padding-inline-end: 20px !important;
   }
   :host([data-compact]) .lyrics-line {
     margin-block-end: 24px !important;
   }
   :host([data-compact]) .lyrics-line:not(.singer-right) {
-    padding-inline-end: 8px !important;
+    padding-inline-end: 10px !important;
   }
   :host([data-compact]) .lyrics-container.has-duet-lines .lyrics-line.singer-left {
     padding-inline-end: 14% !important;

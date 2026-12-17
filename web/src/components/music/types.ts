@@ -13,6 +13,7 @@ export interface MusicItem {
   album?: string | null;
   albumId?: string | null;
   thumbnail?: string | null;
+  motionUrl?: string | null;
   durationSec?: number | null;
   explicit?: boolean;
   /** The full track behind a song item, so a shelf row queues the real thing. */
@@ -30,6 +31,7 @@ export function trackItem(t: Track): MusicItem {
     album: t.album,
     albumId: t.albumId,
     thumbnail: t.thumb,
+    motionUrl: t.motionUrl ?? null,
     durationSec: t.duration || null,
     explicit: !!t.explicit,
     track: t,
@@ -44,6 +46,7 @@ export function cardItem(c: Card): MusicItem {
     subtitle: c.subtitle || '',
     artists: [],
     thumbnail: c.thumb,
+    motionUrl: c.motionUrl ?? null,
   };
 }
 

@@ -363,7 +363,7 @@ export default function ArtistPage() {
 
                     <Show when={newest()}>
                       {(latest) => (
-                        <aside class="min-w-0 flex flex-col" aria-label="Latest Release">
+                        <aside class="min-w-0 flex flex-col mt-2.5 lg:mt-3" aria-label="Latest Release">
                           <h2 class={`mb-4 flex min-h-[34px] items-center ${sectionHeading}`}>Latest Release</h2>
                           <PrefetchLink
                             to={albumHref(latest().id) ?? '#'}

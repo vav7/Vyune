@@ -942,7 +942,7 @@ export async function appleCuratedPlaylists() {
   if (!token) return [];
   try {
     const res = await appleCatalogGet(
-      `https://amp-api.music.apple.com/v1/catalog/${APPLE_STOREFRONT}/charts?types=playlists&limit=15`,
+      `https://amp-api.music.apple.com/v1/catalog/${APPLE_STOREFRONT}/charts?types=playlists&limit=15&extend=editorialVideo`,
       token
     );
     const rawList = res?.results?.playlists?.[0]?.data || [];
@@ -950,11 +950,13 @@ export async function appleCuratedPlaylists() {
       .map((p) => {
         const art = p.attributes?.artwork?.url;
         const thumb = appleArtThumb(art, 544);
+        const motion = editorialMotion(p.attributes?.editorialVideo);
         return {
           id: p.id,
           title: p.attributes?.name || 'Apple Playlist',
           subtitle: p.attributes?.curatorName || 'Apple Music',
           thumb,
+          motionUrl: motion?.url || null,
           source: 'apple',
           kind: 'playlist',
         };
@@ -971,7 +973,7 @@ export async function appleChartSongs(limit = 20) {
   if (!token) return [];
   try {
     const res = await appleCatalogGet(
-      `https://amp-api.music.apple.com/v1/catalog/${APPLE_STOREFRONT}/charts?types=songs&limit=${limit}`,
+      `https://amp-api.music.apple.com/v1/catalog/${APPLE_STOREFRONT}/charts?types=songs&limit=${limit}&extend=editorialVideo&include=albums`,
       token
     );
     const rawList = res?.results?.songs?.[0]?.data || [];
@@ -980,6 +982,10 @@ export async function appleChartSongs(limit = 20) {
         const attr = s.attributes || {};
         const art = attr.artwork?.url;
         const thumb = appleArtThumb(art, 544);
+        const albumRel = s.relationships?.albums?.data?.[0];
+        const motion =
+          editorialMotion(attr.editorialVideo) ||
+          editorialMotion(albumRel?.attributes?.editorialVideo);
         return {
           id: `apple:${s.id || idx}`,
           title: attr.name || '',
@@ -987,6 +993,7 @@ export async function appleChartSongs(limit = 20) {
           album: attr.albumName || '',
           duration: Math.round((attr.durationInMillis || 0) / 1000),
           thumb,
+          motionUrl: motion?.url || null,
           explicit: attr.contentRating === 'explicit',
           source: 'apple',
         };
@@ -1003,7 +1010,7 @@ export async function appleNewAlbums(limit = 16) {
   if (!token) return [];
   try {
     const res = await appleCatalogGet(
-      `https://amp-api.music.apple.com/v1/catalog/${APPLE_STOREFRONT}/charts?types=albums&limit=${limit}`,
+      `https://amp-api.music.apple.com/v1/catalog/${APPLE_STOREFRONT}/charts?types=albums&limit=${limit}&extend=editorialVideo`,
       token
     );
     const rawList = res?.results?.albums?.[0]?.data || [];
@@ -1012,11 +1019,13 @@ export async function appleNewAlbums(limit = 16) {
         const attr = a.attributes || {};
         const art = attr.artwork?.url;
         const thumb = appleArtThumb(art, 544);
+        const motion = editorialMotion(attr.editorialVideo);
         return {
           id: `apple_al:${a.id}`,
           title: attr.name || '',
           subtitle: attr.artistName || 'Album',
           thumb,
+          motionUrl: motion?.url || null,
           source: 'apple',
           kind: 'album',
         };
@@ -1071,7 +1080,6 @@ export async function appleAlbumPage(rawId) {
       thumb,
       description,
       artists: attr.artistName ? [{ name: attr.artistName }] : [],
-      description: attr.editorialNotes?.short || attr.editorialNotes?.standard || null,
       tracks,
     };
   } catch {

@@ -636,7 +636,7 @@ async function buildHome() {
 
 app.get('/api/home', async (c) => {
   const data = await homeCache.resolve(
-    'home:v3',
+    'home:v4',
     buildHome,
     (v) => (v && (!v.apple?.playlists?.length || !v.newReleases?.length) ? 30_000 : 10 * 60_000),
   );

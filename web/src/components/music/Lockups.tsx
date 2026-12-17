@@ -3,6 +3,7 @@ import { PrefetchLink } from '@/components/PrefetchLink';
 import { prewarmArtworkColor } from '@/lib/artworkColor';
 import { PlayIcon } from '@/components/icons/Transport';
 import { Artwork } from './Artwork';
+import { AppleMotionArtwork } from './AppleMotionArtwork';
 import { ExplicitBadge } from './ExplicitBadge';
 import { albumHref, artistLink, hrefFor } from './links';
 import { playTrack } from './play';
@@ -87,6 +88,11 @@ function LockupArtwork(props: { item: MusicItem; width: number; aspect: number; 
           aspect={props.aspect}
           radius="var(--radius-artwork-medium)"
         />
+        <Show when={item().motionUrl}>
+          <div class="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]">
+            <AppleMotionArtwork srcOverride={item().motionUrl} alwaysPlay />
+          </div>
+        </Show>
         <Show when={href()}>
           <PrefetchLink
             to={href()!}

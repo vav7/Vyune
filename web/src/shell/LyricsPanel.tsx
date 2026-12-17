@@ -9,7 +9,7 @@
 
 import { ensureIndicFonts } from '@/lib/fonts';
 import { LyricClock } from '@/lib/clock';
-import { Check, ChevronDown, Languages, RotateCw, Type } from 'lucide-solid';
+import { Check, ChevronDown, ChevronUp, Languages, RotateCw, Type } from 'lucide-solid';
 import { createEffect, createMemo, createSignal, For, lazy, on, onCleanup, onMount, Show, Suspense } from 'solid-js';
 import { useQuery } from '@tanstack/solid-query';
 import { Icon } from '@/components/icons/Icon';
@@ -145,7 +145,13 @@ function ProviderPicker(props: {
             {lyricsStore.syncOffsetMs > 0 ? `+${(lyricsStore.syncOffsetMs / 1000).toFixed(2)}s` : `${(lyricsStore.syncOffsetMs / 1000).toFixed(2)}s`}
           </span>
         )}
-        {props.loading ? <LoadingDots small /> : <Icon of={ChevronDown} size={14} />}
+        {props.loading ? (
+          <LoadingDots small />
+        ) : props.placement?.startsWith('above') ? (
+          <Icon of={ChevronUp} size={14} />
+        ) : (
+          <Icon of={ChevronDown} size={14} />
+        )}
       </button>
       {anchor() && (
         <Menu
