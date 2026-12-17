@@ -78,7 +78,7 @@ export function HomeHero(props: { tracks: Track[] }) {
                 banner
                 appleOnly
                 alwaysPlay
-                class="opacity-55 scale-110 blur-[24px] saturate-[1.5]"
+                class="opacity-65 scale-115 [filter:saturate(1.65)_blur(44px)]"
               />
             )}
           </Show>

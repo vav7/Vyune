@@ -15,7 +15,7 @@ export interface ArtworkColor {
 
 const cache = new Map<string, ArtworkColor>();
 const pending = new Map<string, Promise<ArtworkColor>>();
-const STORAGE_PREFIX = 'vyune-artwork-color-v4:';
+const STORAGE_PREFIX = 'vyune-artwork-color-v5:';
 
 /** Every size of one picture is one colour: key on the 16px copy that is measured. */
 const colorKey = (url: string) => sizedArtwork(url, 16);
@@ -78,8 +78,8 @@ function deepTone(r: number, g: number, b: number): string {
     hue *= 60;
   }
   const rawSat = chroma === 0 ? 0 : chroma / (1 - Math.abs(2 * l - 1));
-  const sat = rawSat < 0.05 ? rawSat : Math.min(0.98, rawSat * 1.45 + 0.16);
-  const light = Math.min(0.46, Math.max(0.22, l * 0.85));
+  const sat = rawSat < 0.05 ? rawSat : Math.min(0.98, rawSat * 1.54 + 0.2);
+  const light = Math.min(0.46, Math.max(0.24, l * 0.88));
   const c = (1 - Math.abs(2 * light - 1)) * sat;
   const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
   const m = light - c / 2;
@@ -170,11 +170,16 @@ async function measure(url: string): Promise<ArtworkColor> {
   }
   const rawSat = chroma === 0 ? 0 : chroma / (1 - Math.abs(2 * lightness - 1));
   if (rawSat < 0.08) {
-    return { background: 'rgb(20, 20, 20)', dark: true, lum: lightness, palette: palette.length ? palette : undefined };
+    return {
+      background: palette[0] ?? 'rgb(18, 18, 20)',
+      dark: true,
+      lum: lightness,
+      palette: palette.length ? palette : undefined,
+    };
   }
-  // Rich, vivid edge tones that shine cleanly through frosted glass without bluish-grey wash.
-  const sat = Math.min(0.95, rawSat * 1.42 + 0.14);
-  const light = Math.min(0.42, Math.max(0.18, lightness * 0.78));
+  // Rich, vivid edge tones that shine cleanly through frosted glass without grey/muddy wash.
+  const sat = Math.min(0.98, rawSat * 1.52 + 0.18);
+  const light = Math.min(0.45, Math.max(0.22, lightness * 0.84));
   const c = (1 - Math.abs(2 * light - 1)) * sat;
   const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
   const m = light - c / 2;

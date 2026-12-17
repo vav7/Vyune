@@ -1127,7 +1127,7 @@ warmAppleCatalog().catch(() => {});
 (async () => {
   try {
     await warmAppleCatalog().catch(() => {});
-    const homeData = await homeCache.resolve('home:v3', buildHome);
+    const homeData = await homeCache.resolve('home:v4', buildHome);
     const topPlaylists = (homeData?.curated?.rows || [])
       .flatMap((r) => r.items || [])
       .slice(0, 32);

@@ -29,7 +29,7 @@ export function ArtworkBackdrop(props: {
     const c2 = p?.[1] ?? base;
     return {
       'background-color': base,
-      background: `radial-gradient(90% 80% at 18% 18%, ${c1} 0%, transparent 65%), radial-gradient(85% 75% at 82% 82%, ${c2} 0%, transparent 68%), ${base}`,
+      background: `radial-gradient(95% 85% at 18% 18%, ${c1} 0%, color-mix(in srgb, ${c1} 52%, transparent) 34%, transparent 72%), radial-gradient(90% 80% at 82% 82%, ${c2} 0%, color-mix(in srgb, ${c2} 48%, transparent) 36%, transparent 74%), ${base}`,
     };
   };
 

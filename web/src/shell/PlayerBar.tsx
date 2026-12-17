@@ -22,7 +22,6 @@ import { thumbCandidates, playerStore } from '@/store/player';
 import { sizedArtwork } from '@/lib/artwork';
 import type { Track } from '@/lib/types';
 import { uiStore } from '@/store/ui';
-import { useSongTint } from '@/lib/useSongTint';
 import { startDockDrag } from './dock';
 import { Lcd } from './Lcd';
 import { PlayerMenu } from './PlayerMenu';
@@ -85,7 +84,6 @@ function VolumeControl(props: { open: boolean; onOpen: () => void }) {
 export function PlayerBar() {
   const [volumeOpen, setVolumeOpen] = createSignal(false);
   let body!: HTMLDivElement;
-  const songTint = useSongTint();
   const location = useLocation();
   const isSearch = () => location.pathname.startsWith('/search');
   const shouldShow = () => !isSearch() || !!playerStore.current;
@@ -103,7 +101,6 @@ export function PlayerBar() {
           ref={body}
           data-dock-body
           data-glint
-          style={songTint()}
           class="glass-pill group/pill pointer-events-auto relative grid h-(--player-pill-height) w-[min(668px,100%)] grid-cols-[184px_minmax(180px,427px)_minmax(57px,auto)] items-center rounded-pill px-4"
           role="region"
           aria-label="Player"

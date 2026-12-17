@@ -40,7 +40,7 @@ export function AppBackground() {
     <div
       ref={rootRef}
       aria-hidden="true"
-      class="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#100d18]"
+      class="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#070709]"
       style={{ '--ambient-intensity': 1 }}
     >
       <div class="vy-ambient" data-mode="living" data-paused={paused() || undefined}>
