@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight } from 'lucide-solid';
 import { createSignal, For, onCleanup, onMount, Show, type JSX } from 'solid-js';
 import { PrefetchLink } from '@/components/PrefetchLink';
+import { Icon } from '@/components/icons/Icon';
 import { shelfHeader, shelfKinds, shelfList, shelfSection, type ShelfKind } from '@/components/shelf';
 import type { Track } from '@/lib/types';
 import { CircleLockup, SquareLockup, TrackLockup, VideoLockup } from './Lockups';
@@ -66,13 +67,13 @@ export function ShelfScroller(props: { kind: ShelfKind; children: JSX.Element })
   return (
     <div class="group/shelf relative">
       <button class={`${arrow} left-1.5`} aria-label="Previous Page" disabled={edges().start} onClick={() => page(-1)}>
-        <ChevronLeft size={20} strokeWidth={2.4} />
+        <Icon of={ChevronLeft} size={20} />
       </button>
       <ul ref={list} class={`${shelfList} ${shelfKinds[props.kind]}`} onScroll={measure}>
         {props.children}
       </ul>
       <button class={`${arrow} right-1.5`} aria-label="Next Page" disabled={edges().end} onClick={() => page(1)}>
-        <ChevronRight size={20} strokeWidth={2.4} />
+        <Icon of={ChevronRight} size={20} />
       </button>
     </div>
   );
@@ -86,7 +87,7 @@ function ShelfTitle(props: { title: string; to?: string | null; extra?: JSX.Elem
         <Show when={props.to} fallback={props.title}>
           <PrefetchLink to={props.to!} class="group/title inline-flex items-center gap-0.5">
             {props.title}
-            <ChevronRight size={18} strokeWidth={2.6} class="text-secondary group-hover/title:text-primary" />
+            <Icon of={ChevronRight} size={18} class="text-secondary group-hover/title:text-primary" />
           </PrefetchLink>
         </Show>
       </h2>

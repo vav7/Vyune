@@ -15,7 +15,7 @@
   --r-sm: 6px;   /* lockup cards, square art */
   --r-md: 8px;   /* track rows, nav items, album art large */
   --r-lg: 10px;  /* popovers, chips, playlist rows */
-  --r-xl: 14px;  /* outer panes: sidebar, sheet, main page */
+  --r-xl: 5px;   /* outer panes: sidebar, sheet, main page — crisp rectangles with tiny curve */
 
   /* ---- Surfaces (neutral dark — zero blue cast) ---- */
   --surface-1: #0a0a0b;
@@ -70,23 +70,23 @@
 .panel-glass,
 .mc-col-panel > aside {
   isolation: isolate;
-  background: rgba(12, 12, 14, 0.68);
-  backdrop-filter: blur(22px) saturate(1.7);
-  -webkit-backdrop-filter: blur(22px) saturate(1.7);
+  background: var(--vy-glass-thick);
+  backdrop-filter: blur(30px) saturate(var(--vy-glass-sat));
+  -webkit-backdrop-filter: blur(30px) saturate(var(--vy-glass-sat));
   box-shadow:
-    0 24px 60px rgba(0, 0, 0, 0.75),
-    inset 0 1px 0 rgba(255, 255, 255, 0.10);
+    var(--vy-glass-shadow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
   border: 1px solid rgba(255, 255, 255, 0.08) !important;
-  border-radius: 6px !important;
+  border-radius: var(--r-xl) !important;
   transition: border-color 0.25s ease, background-color 0.25s ease;
 }
 
 .brand-glass,
 .glass-card {
   isolation: isolate;
-  background: rgba(14, 14, 16, 0.58);
-  backdrop-filter: blur(18px) saturate(1.6);
-  -webkit-backdrop-filter: blur(18px) saturate(1.6);
+  background: var(--vy-glass-regular);
+  backdrop-filter: blur(18px) saturate(var(--vy-glass-sat));
+  -webkit-backdrop-filter: blur(18px) saturate(var(--vy-glass-sat));
   box-shadow:
     0 18px 44px -14px rgba(0, 0, 0, 0.65),
     inset 0 1px 0 0 rgba(255, 255, 255, 0.10);
@@ -96,8 +96,8 @@
 .sidebar-glass::before, .sidebar-glass::after,
 .search-glass::before, .search-glass::after { content: none; }
 
-.sidebar-glass { border-radius: 6px !important; }
-.search-glass  { border-radius: 6px !important; }
+.sidebar-glass { border-radius: var(--r-xl) !important; }
+.search-glass  { border-radius: var(--r-xl) !important; }
 .brand-glass   { border-radius: var(--r-md); }
 .glass-card    { border-radius: var(--r-md); transition: background-color 0.25s ease, scale 0.4s var(--spring-soft), border-color 0.25s ease; }
 @media (hover: hover) {
@@ -135,17 +135,17 @@ html[data-dock-hover='sidebar'] .sidebar-glass {
 /* The big pane on the right and the docked side panel. */
 @media (min-width: 768px) {
   .mc-col-page {
-    border-radius: 6px !important;
+    border-radius: var(--r-xl) !important;
     background-clip: padding-box;
-    background: rgba(10, 10, 12, 0.55);
+    background: rgba(10, 10, 14, 0.24);
     box-shadow:
-      0 28px 70px -18px rgba(0, 0, 0, 0.8),
+      0 24px 60px -18px rgba(0, 0, 0, 0.72),
       inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
-    border: 1px solid rgba(255, 255, 255, 0.08) !important;
+    border: 1px solid rgba(255, 255, 255, 0.09) !important;
   }
 }
 @media (min-width: 1180px) {
-  .mc-col-panel > aside:not([class*='fixed']) { border-radius: 6px !important; }
+  .mc-col-panel > aside:not([class*='fixed']) { border-radius: var(--r-xl) !important; }
 }
 
 /* Artwork and cards keep crisp square corners with just a slight corner curve. */
@@ -227,16 +227,22 @@ html[data-dock-hover='sidebar'] .sidebar-glass {
 .vy-btn--primary:focus-visible { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), var(--focus-ring); }
 
 .vy-btn--glass {
-  --btn-bg: rgb(255 255 255 / 0.14);
-  backdrop-filter: blur(24px) saturate(1.7);
-  -webkit-backdrop-filter: blur(24px) saturate(1.7);
-  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.2), inset 0 1px 0 rgb(255 255 255 / 0.18);
+  --btn-bg: var(--vy-glass-thin);
+  backdrop-filter: blur(20px) saturate(var(--vy-glass-sat));
+  -webkit-backdrop-filter: blur(20px) saturate(var(--vy-glass-sat));
+  box-shadow:
+    inset 0 1px 0 var(--vy-glass-toplight),
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.14),
+    0 8px 22px -8px rgb(0 0 0 / 0.6);
   transition: scale 0.35s var(--spring-soft), background-color 0.2s ease, box-shadow 0.2s ease;
 }
 .vy-btn--glass:enabled:hover {
   scale: 1.06;
-  background: rgb(255 255 255 / 0.22);
-  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.3);
+  background: var(--glass-body-hover);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.24),
+    0 10px 26px -8px rgba(0, 0, 0, 0.65);
 }
 
 .vy-btn--tint { --btn-bg: rgba(var(--keyColor-rgb), 0.16); --btn-fg: var(--keyColor-rollover); }
@@ -304,12 +310,7 @@ html[data-dock-hover='sidebar'] .sidebar-glass {
   backface-visibility: hidden;
 }
 
-/* Stable, jitter-free scrolling without element popping */
-.track-row,
-[data-track-row] {
-  contain: layout;
-}
-
+/* Keep rows layout-stable during hover so focus/menu changes never trigger jitter */
 .lockup-card {
   contain: layout;
 }
@@ -329,18 +330,35 @@ html[data-dock-hover='sidebar'] .sidebar-glass {
 
 
 /* ================================================================== */
-/* 6. Glass Pill Player — Sleek Dark Liquid Glass                      */
+/* 6. Glass Pill Player — Unified Liquid Glass                        */
 /* ================================================================== */
 .glass-pill {
   isolation: isolate;
-  background: rgba(14, 14, 16, 0.72);
-  backdrop-filter: blur(22px) saturate(1.8);
-  -webkit-backdrop-filter: blur(22px) saturate(1.8);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.10),
-    0 20px 48px -12px rgba(0, 0, 0, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.09) !important;
-  transition: background-color 0.4s ease, box-shadow 0.4s ease, border-color 0.4s ease;
+  transition:
+    --song-tint 1.2s cubic-bezier(0.4, 0, 0.2, 1),
+    background-color 0.4s ease,
+    box-shadow 0.4s ease,
+    border-color 0.4s ease;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .sidebar-glass,
+  .search-glass,
+  .panel-glass,
+  .mc-col-panel > aside,
+  .brand-glass,
+  .glass-card,
+  .toast-pill,
+  .vy-btn--glass {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: var(--surface-2) !important;
+  }
+  .glass-pill::before {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: var(--surface-2) !important;
+  }
 }
 
 /* ================================================================== */

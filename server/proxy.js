@@ -70,21 +70,44 @@ function allowed(urlStr, mode) {
   }
 }
 
+const IMG_LRU = new Map();
+const MAX_IMG_LRU = 150;
+
 export function registerProxies(app) {
   /* ------------------------------- images ------------------------------- */
   app.get('/api/img', async (c) => {
     const u = allowed(String(c.req.query('url') || ''), 'img');
     if (!u) return c.json({ error: 'host not allowed' }, 403);
+    const cacheKey = u.toString();
+    const cached = IMG_LRU.get(cacheKey);
+    if (cached) {
+      IMG_LRU.delete(cacheKey);
+      IMG_LRU.set(cacheKey, cached);
+      return new Response(cached.buf, {
+        status: 200,
+        headers: {
+          'Content-Type': cached.type,
+          'Cache-Control': 'public, max-age=604800, immutable',
+          'Access-Control-Allow-Origin': '*',
+        },
+      });
+    }
     try {
       const ctrl = new AbortController();
       const t = setTimeout(() => ctrl.abort(), 8000);
       const up = await fetch(u, { headers: { 'User-Agent': UA }, signal: ctrl.signal });
       clearTimeout(t);
       if (!up.ok || !up.body) return c.body(null, up.status || 502);
-      return new Response(up.body, {
+      const type = up.headers.get('content-type') || 'image/jpeg';
+      const buf = new Uint8Array(await up.arrayBuffer());
+      if (buf.byteLength > 0 && buf.byteLength <= 1_000_000) {
+        IMG_LRU.set(cacheKey, { buf, type });
+        if (IMG_LRU.size > MAX_IMG_LRU) IMG_LRU.delete(IMG_LRU.keys().next().value);
+      }
+      return new Response(buf, {
         status: 200,
         headers: {
-          'Content-Type': up.headers.get('content-type') || 'image/jpeg',
+          'Content-Type': type,
           'Cache-Control': 'public, max-age=604800, immutable',
           'Access-Control-Allow-Origin': '*',
         },

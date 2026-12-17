@@ -1,4 +1,4 @@
-import { createMemo, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, onCleanup, Show } from 'solid-js';
 import { StarFilledIcon, StarIcon } from '@/components/icons/Transport';
 import type { Track } from '@/lib/types';
 import { playerStore } from '@/store/player';
@@ -10,13 +10,36 @@ interface FavoriteButtonProps {
 }
 
 /**
- * Apple's Favorite star, backed by this device's favorites list. The state is
- * read from the store, so every surface agrees the moment one of them flips.
+ * Apple's Favorite star with spring fill + burst ring, backed by this device's favorites list.
  */
 export function FavoriteButton(props: FavoriteButtonProps) {
   const liked = createMemo(() =>
     props.track ? playerStore.favorites.some((f) => f.id === props.track!.id) : false,
   );
+  const [burst, setBurst] = createSignal(false);
+  let wasLiked = liked();
+  let lastTrackId = props.track?.id;
+  let burstTimer = 0;
+
+  createEffect(() => {
+    const id = props.track?.id;
+    const now = liked();
+    if (id !== lastTrackId) {
+      lastTrackId = id;
+      wasLiked = now;
+      setBurst(false);
+      return;
+    }
+    if (now && !wasLiked) {
+      setBurst(true);
+      clearTimeout(burstTimer);
+      burstTimer = window.setTimeout(() => setBurst(false), 550);
+    }
+    wasLiked = now;
+  });
+
+  onCleanup(() => clearTimeout(burstTimer));
+
   return (
     <Show when={props.track}>
       {(track) => (
@@ -31,9 +54,10 @@ export function FavoriteButton(props: FavoriteButtonProps) {
             playerStore.showToast(added ? `♥ ${track().title}` : `Removed ${track().title}`);
           }}
         >
-          <Show when={liked()} fallback={<StarIcon size={props.size ?? 18} />}>
-            <StarFilledIcon size={props.size ?? 18} />
-          </Show>
+          <span class="vy-star" data-liked={liked() || undefined} data-burst={burst() || undefined}>
+            <StarIcon size={props.size ?? 18} class="vy-star-outline" />
+            <StarFilledIcon size={props.size ?? 18} class="vy-star-fill" />
+          </span>
         </button>
       )}
     </Show>

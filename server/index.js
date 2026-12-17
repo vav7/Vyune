@@ -228,8 +228,9 @@ app.get('/api/stream', async (c) => {
   const refresh = c.req.query('refresh') === '1';
   const preferOpus = c.req.query('codec') === 'opus';
   const wrapper = String(c.req.query('wrapper') || 'auto');
+  const direct = c.req.query('direct') === '1';
   // The row is somebody's upload rather than the catalogue's own audio.
-  const isUpload = c.req.query('upload') === '1';
+  const isUpload = !direct && c.req.query('upload') === '1';
   const expParam = c.req.query('explicit');
   const isExplicit = expParam === '1' || expParam === 'true' ? true : expParam === '0' || expParam === 'false' ? false : null;
 
@@ -256,7 +257,7 @@ app.get('/api/stream', async (c) => {
   }
   const streamSearchTitle = featArtist ? `${title} feat. ${featArtist}` : title;
 
-  const key = `st:${id}${isUpload ? ':u' : ''}${isExplicit === true ? ':e' : isExplicit === false ? ':c' : ''}${preferOpus ? ':opus' : ''}:${wrapper}`;
+  const key = `st:${id}${direct ? ':d' : ''}${isUpload ? ':u' : ''}${isExplicit === true ? ':e' : isExplicit === false ? ':c' : ''}${preferOpus ? ':opus' : ''}:${wrapper}`;
   if (refresh) {
     streamCache.cache.delete(key);
     // Keep the shared browsing session alive during a single-track refresh.
@@ -277,6 +278,23 @@ app.get('/api/stream', async (c) => {
       return withProxy({ url: stream.url, source: 'yt', mime: stream.mime, bitrate: stream.bitrate, contentLength: stream.contentLength });
     };
 
+    // Direct original-video audio (Artist MVs / Live performances): strictly stream the selected video ID's own sound.
+    if (direct && /^[\w-]{11}$/.test(id)) {
+      const fast = await yt.resolveFastAudio(id, preferOpus).catch(() => null);
+      if (fast?.url) {
+        return withProxy({
+          url: fast.url,
+          source: 'yt',
+          mime: fast.mime,
+          bitrate: fast.bitrate,
+          contentLength: fast.contentLength,
+        });
+      }
+      const viaYoutube = await tryVideo(id, { allowNonAtv: true });
+      if (viaYoutube) return viaYoutube;
+      return null;
+    }
+
     // 1) Direct Saavn track (instant ~40ms resolution)
     if (c.req.query('source') === 'saavn' || (id && !/^[\w-]{11}$/.test(id))) {
       const svTrack = await saavn.saavnDetails(id).catch(() => null);
@@ -296,6 +314,7 @@ app.get('/api/stream', async (c) => {
     }
 
     let triedDirectFast = false;
+    let cachedStudioHits = null;
     // 2) Pure t=0 race: JioSaavn (320kbps) vs Fast YouTube ATV Audio (VISIONOS + ANDROID_VR)
     if (wrapper !== 'yt-dlp' && title) {
       const saavnPromise = (async () => {
@@ -308,7 +327,7 @@ app.get('/api/stream', async (c) => {
               explicit: isExplicit,
               isVideo: isUpload,
             }),
-            2500,
+            2000,
             null
           ).catch(() => null);
           if (match) {
@@ -352,18 +371,10 @@ app.get('/api/stream', async (c) => {
           return raceWinner;
         }
       } else {
-        const instantSaavn = await Promise.race([
-          saavnPromise,
-          new Promise((resolve) => setTimeout(() => resolve('timeout'), 100)),
-        ]);
-
-        if (instantSaavn && instantSaavn !== 'timeout') {
-          return instantSaavn;
-        }
-
-        // Video / upload track: race JioSaavn against official YouTube Music studio search
+        // Video / upload track: immediately race JioSaavn against official YouTube Music studio search in parallel
         const studioYtPromise = (async () => {
           const studioTracks = await yt.searchSongs(`${streamSearchTitle} ${artist}`.trim(), 6).catch(() => []);
+          cachedStudioHits = studioTracks;
           const cleanCandidates = studioTracks
             .filter(
               (t) =>
@@ -395,24 +406,19 @@ app.get('/api/stream', async (c) => {
           return tryVideo(bestStudio.id);
         })();
 
-        const fastestStudio = await Promise.race([
-          saavnPromise.then((res) => (res ? { res } : null)),
-          studioYtPromise.then((res) => (res ? { res } : null)),
-        ]);
-        if (fastestStudio?.res) return fastestStudio.res;
-
-        const [saavnRes, studioRes] = await Promise.all([saavnPromise, studioYtPromise]);
-        if (saavnRes) return saavnRes;
-        if (studioRes) return studioRes;
+        const raceWinner = await Promise.any([
+          saavnPromise.then((res) => (res ? res : Promise.reject(new Error('no_saavn')))),
+          studioYtPromise.then((res) => (res ? res : Promise.reject(new Error('no_studio')))),
+        ]).catch(() => null);
+        if (raceWinner) return raceWinner;
       }
     }
 
     // 3) YouTube Studio Track Fallback:
     // If the track is missing on JioSaavn, or was a video/MV track from a playlist:
     // Prioritize clean official studio album recording over dialogue/skits/noise
-    let cachedStudioHits = null;
     if (title) {
-      cachedStudioHits = await yt.searchSongs(`${title} ${artist}`.trim(), 6).catch(() => []);
+      cachedStudioHits ??= await yt.searchSongs(`${title} ${artist}`.trim(), 6).catch(() => []);
       const clean = cachedStudioHits
         .filter(
           (t) =>
@@ -676,12 +682,20 @@ app.get('/api/playlist', async (c) => {
       }).filter((t) => t.title);
 
       const art = p.attributes?.artwork?.url;
-      const thumb = art ? art.replace('{w}x{h}', '600x600') : null;
+      const thumb = art ? art.replace('{w}x{h}', '544x544').replace('{c}', 'bb').replace('{f}', 'webp') : null;
+      const rawDesc =
+        p.attributes?.description?.standard ||
+        p.attributes?.description?.short ||
+        p.attributes?.editorialNotes?.standard ||
+        p.attributes?.editorialNotes?.short ||
+        null;
+      const description = rawDesc ? String(rawDesc).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : null;
       return {
         id,
         title: p.attributes?.name || 'Apple Music Playlist',
         subtitle: p.attributes?.curatorName || 'Apple Music',
         thumb,
+        description,
         tracks,
         source: 'apple',
       };
@@ -699,12 +713,12 @@ app.get('/api/playlist', async (c) => {
   // (≈1 round trip) and finish the rest behind it. The client asks again with full=1 and
   // finds the complete list already cached.
   const wantFull = c.req.query('full') === '1';
-  const fullKey = `pl:${id}`;
+  const fullKey = `pl:v3:${id}`;
   let pl;
   if (wantFull || playlistCache.cache.get(fullKey) !== undefined) {
     pl = await playlistCache.resolve(fullKey, () => yt.getPlaylist(id));
   } else {
-    pl = await playlistCache.resolve(`pl1:${id}`, () => yt.getPlaylist(id, { pages: 0 }));
+    pl = await playlistCache.resolve(`pl1:v3:${id}`, () => yt.getPlaylist(id, { pages: 0 }));
     if (pl && !pl.partial) {
       playlistCache.cache.set(fullKey, pl);
     } else if (pl?.partial) {
@@ -748,7 +762,7 @@ app.get('/api/track', async (c) => {
 app.get('/api/artist', async (c) => {
   const id = String(c.req.query('id') || '');
   if (!id) return c.json({ error: 'id required' }, 400);
-  const key = `ar:${id}`;
+  const key = `ar:v3:${id}`;
   const page = await artistCache.resolve(key, () => yt.getArtistPage(id));
   if (!page) return c.json({ error: 'artist_temporarily_unavailable' }, 503);
   // Do not cache a transient empty InnerTube response or present a blank
@@ -768,12 +782,12 @@ app.get('/api/album', async (c) => {
   } catch {}
   if (!id) return c.json({ error: 'id required' }, 400);
   if (id.startsWith('apple_al:')) {
-    const key = `al:${id}`;
+    const key = `al:v3:${id}`;
     const page = await albumCache.resolve(key, () => appleAlbumPage(id));
     if (!page) return c.json({ error: 'not_found' }, 404);
     return c.json(page);
   }
-  const key = `al:${id}`;
+  const key = `al:v3:${id}`;
   const page = await albumCache.resolve(key, () => yt.getAlbumPage(id));
   if (!page) return c.json({ error: 'not_found' }, 404);
   if (!page.tracks?.length) albumCache.cache.delete(key);

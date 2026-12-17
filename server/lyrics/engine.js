@@ -97,6 +97,7 @@ export function contextFrom(params) {
     isrc: params.isrc || undefined,
     videoId: params.videoId || undefined,
     channel: params.channel || undefined,
+    preferCaptions: Boolean(params.preferCaptions),
   };
 }
 
@@ -157,8 +158,12 @@ async function recordingOf(ctx, io, ms) {
  * usable sheet or null. `wait()` resolves on the next settle, so a picker can be woken by any answer
  * without polling.
  */
+const scoreFor = (sheet, ctx) =>
+  sheetScore(sheet) + (ctx?.preferCaptions && /youtube/i.test(sheet?.source || '') ? 2500 : 0);
+
 class Race {
-  constructor(providers, start) {
+  constructor(providers, start, ctx = null) {
+    this.ctx = ctx;
     this.entries = providers.map((provider, i) => ({ provider, i, sheet: null, settled: false }));
     this.waiters = [];
     for (const entry of this.entries) {
@@ -184,16 +189,21 @@ class Race {
 
   /** The best-scoring settled sheet that satisfies `tier` (a predicate over sheets). */
   best(tier) {
-    return this.entries.filter((e) => e.sheet && tier(e.sheet)).sort((a, b) => sheetScore(b.sheet) - sheetScore(a.sheet))[0] || null;
+    return this.entries.filter((e) => e.sheet && tier(e.sheet)).sort((a, b) => scoreFor(b.sheet, this.ctx) - scoreFor(a.sheet, this.ctx))[0] || null;
   }
 
   /** Every sheet heard so far, best first. */
   heard() {
-    return this.entries.filter((e) => e.sheet).map((e) => e.sheet).sort((a, b) => sheetScore(b) - sheetScore(a));
+    return this.entries.filter((e) => e.sheet).map((e) => e.sheet).sort((a, b) => scoreFor(b, this.ctx) - scoreFor(a, this.ctx));
   }
 
   /** Is any provider ranked above `entry` still out? */
   betterPending(entry) {
+    if (this.ctx?.preferCaptions) {
+      const ytEntry = this.entries.find((e) => e.provider.id === 'yt');
+      if (entry.provider.id !== 'yt' && ytEntry && !ytEntry.settled) return true;
+      if (entry.provider.id === 'yt') return false;
+    }
     return this.entries.some((e) => !e.settled && e.i < entry.i);
   }
 
@@ -208,6 +218,15 @@ class Race {
     let lineAt = 0;
     for (;;) {
       const now = Date.now();
+      // Live performance / Music Video mode: always prioritize YouTube's own video captions first.
+      if (this.ctx?.preferCaptions) {
+        const ytEntry = this.entries.find((e) => e.provider.id === 'yt');
+        if (ytEntry?.sheet) return { sheet: ytEntry.sheet, upgrade: false };
+        if (ytEntry && !ytEntry.settled && now < deadline) {
+          await this.wait(Math.min(deadline - now, 2500));
+          continue;
+        }
+      }
       const word = this.best(hasWordSync);
       if (word) {
         wordAt ||= now;
@@ -219,7 +238,7 @@ class Race {
           if (now - lineAt >= BUDGET.lineGrace) return { sheet: line.sheet, upgrade: true };
         }
       }
-      if (this.allSettled || now >= deadline) return { sheet: this.heard()[0] || null, upgrade: !!this.heard()[0] };
+      if (this.allSettled || now >= deadline) return { sheet: this.heard()[0] || null, upgrade: !!this.heard()[0] && !this.ctx?.preferCaptions };
       await this.wait(Math.min(deadline, wordAt ? wordAt + BUDGET.wordGrace : Infinity, lineAt ? lineAt + BUDGET.lineGrace : Infinity) - now);
     }
   }
@@ -380,7 +399,7 @@ async function lookup(params, forceSource, cacheKey) {
     const res = await runProvider(provider, providerCtx, io, env);
     if (res && usable(res)) remember(bk, [res]);
     return res;
-  });
+  }, ctx);
   const env = { recording: await withTimeout(recordingP, 50, { isrc: null, hit: null }) };
 
   const { sheet: first, upgrade } = await race.pick(deadline);
@@ -392,7 +411,7 @@ async function lookup(params, forceSource, cacheKey) {
     winner ||= await withTimeout(plainFallback(ctx, io).catch(() => null), 4_000, null);
     return winner ? answerFor(bk, winner, [winner, ...race.heard()], false) : null;
   }
-  if (!upgrade) return answerFor(bk, first, race.heard(), false);
+  if (!upgrade || ctx.preferCaptions) return answerFor(bk, first, race.heard(), false);
 
   // The answer is out; the hunt goes on. Whatever word-synced sheet turns up is written into the cache
   // under the same key, and the client — which polls while `upgrading` is true — swaps it in.
@@ -431,7 +450,7 @@ async function lookup(params, forceSource, cacheKey) {
  *   null when nothing was found (the resolver negative-caches that for 30 s)
  */
 export function fetchLyrics(params, { refresh = false, forceSource = null } = {}) {
-  const key = `ly:${normKey(cleanTitle(params.title || '') || params.title)}|${normKey(params.artist)}|${normKey(params.q || '')}|${Math.round(params.duration || 0)}|${forceSource || ''}`;
+  const key = `ly:${normKey(cleanTitle(params.title || '') || params.title)}|${normKey(params.artist)}|${normKey(params.q || '')}|${Math.round(params.duration || 0)}|${params.preferCaptions ? `cap:${params.videoId || ''}` : 'std'}|${forceSource || ''}`;
   if (refresh) answers.cache.delete(key);
   return answers.resolve(key, () => lookup(params, forceSource, key), answerTtl);
 }

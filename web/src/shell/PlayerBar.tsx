@@ -1,4 +1,5 @@
 import { GripVertical } from 'lucide-solid';
+import { Icon } from '@/components/icons/Icon';
 import { useLocation } from '@solidjs/router';
 import { SongTitle } from '@/components/music/SongTitle';
 import { albumHref } from '@/components/music/links';
@@ -8,13 +9,13 @@ import {
   ForwardIcon,
   LyricsActiveIcon,
   LyricsIcon,
-  PauseIcon,
-  PlayIcon,
   RepeatIcon,
   RepeatOneIcon,
   ShuffleIcon,
   VolumeIcon,
 } from '@/components/icons/Transport';
+import { PlayPause } from '@/components/icons/PlayPause';
+import { openPlayerWithMorph } from '@/lib/posterMorph';
 import { FavoriteButton } from '@/components/music/FavoriteButton';
 import { cleanArtistDisplay } from '@/lib/artistCredits';
 import { thumbCandidates, playerStore } from '@/store/player';
@@ -28,8 +29,8 @@ import { PlayerMenu } from './PlayerMenu';
 import { useScrubber as useScrubberLocal } from './useScrubber';
 
 const control = 'grid place-items-center rounded-[8px] transition-all duration-200 ease-out hover:scale-110 active:scale-90 disabled:opacity-40';
-// Shuffle and repeat: sleek dark liquid glass toggle.
-const toggleBtn = `${control} size-8 text-secondary hover:text-primary aria-pressed:text-key aria-pressed:bg-white/[0.12] aria-pressed:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]`;
+// Shuffle and repeat: sleek dark liquid glass toggle with blooming disc.
+const toggleBtn = `${control} vy-toggle size-8 text-secondary hover:text-primary aria-pressed:text-key`;
 const transport = `${control} size-9 text-primary hover:bg-white/[0.10] rounded-full`;
 const action = 'grid h-7 w-6 place-items-center rounded-[6px] text-secondary hover:text-primary hover:bg-white/[0.12] aria-pressed:text-key transition-all duration-150 active:scale-90';
 // The actions the volume level slides in over: they fade out while it's open.
@@ -88,9 +89,10 @@ export function PlayerBar() {
   const location = useLocation();
   const isSearch = () => location.pathname.startsWith('/search');
   const shouldShow = () => !isSearch() || !!playerStore.current;
+  const shown = () => uiStore.playerDock !== 'sidebar' && shouldShow();
 
   return (
-    <Show when={uiStore.playerDock !== 'sidebar' && shouldShow()}>
+    <Show when={shown()}>
       <footer
         // The side panel overlays the page; the pill re-centres in what's left.
         class="pointer-events-none absolute right-0 bottom-(--player-bottom-offset) left-(--web-navigation-width) z-[calc(var(--z-web-chrome)-1)] flex justify-center px-5 transition-[padding-inline-end] duration-(--duration-panel) ease-panel data-[panel-open=true]:pe-[calc(var(--side-panel-width)+20px)] max-sm:hidden"
@@ -100,6 +102,7 @@ export function PlayerBar() {
         <div
           ref={body}
           data-dock-body
+          data-glint
           style={songTint()}
           class="glass-pill group/pill pointer-events-auto relative grid h-(--player-pill-height) w-[min(668px,100%)] grid-cols-[184px_minmax(180px,427px)_minmax(57px,auto)] items-center rounded-pill px-4"
           role="region"
@@ -112,7 +115,7 @@ export function PlayerBar() {
             class="absolute top-1/2 left-0.5 grid h-9 w-3.5 -translate-y-1/2 cursor-grab touch-none place-items-center text-white/25 transition-colors hover:text-white/70 active:cursor-grabbing"
             onPointerDown={(event) => startDockDrag(event, body, (over) => over && uiStore.setPlayerDock('sidebar'))}
           >
-            <GripVertical size={13} />
+            <Icon of={GripVertical} size={14} />
           </span>
           <div class="flex items-center justify-between pr-2">
             <button class={toggleBtn} aria-label="Shuffle" aria-pressed={playerStore.shuffle} onClick={() => playerStore.toggleShuffle()}>
@@ -128,9 +131,7 @@ export function PlayerBar() {
                 aria-label={playerStore.playing || playerStore.loading ? 'Pause' : 'Play'}
                 onClick={() => playerStore.toggle()}
               >
-                <Show when={playerStore.playing || playerStore.loading} fallback={<PlayIcon size={28} />}>
-                  <PauseIcon size={28} />
-                </Show>
+                <PlayPause playing={playerStore.playing || playerStore.loading} size={28} />
               </button>
               <button
                 class={transport}
@@ -148,7 +149,7 @@ export function PlayerBar() {
               onClick={() => playerStore.cycleRepeat()}
             >
               <Show when={playerStore.repeat === 2} fallback={<RepeatIcon size={28} />}>
-                <RepeatOneIcon size={28} />
+                <RepeatOneIcon size={28} class="vy-repeat-one" />
               </Show>
             </button>
           </div>
@@ -173,7 +174,7 @@ export function PlayerBar() {
               onClick={() => uiStore.toggleSidePanel('lyrics')}
             >
               <Show when={uiStore.sidePanel === 'lyrics'} fallback={<LyricsIcon size={18} />}>
-                <LyricsActiveIcon size={18} />
+                <LyricsActiveIcon size={18} class="vy-lyrics-active" />
               </Show>
             </button>
             <PlayerMenu class={fading} />
@@ -191,6 +192,7 @@ export function PlayerBar() {
  * play/pause rides along.
  */
 export function MiniPlayer() {
+  let miniArtRef: HTMLSpanElement | undefined;
   return (
     <Show when={playerStore.current} keyed>
       {(current) => (
@@ -199,9 +201,9 @@ export function MiniPlayer() {
             <button
               class="flex min-w-0 items-center gap-2.5 text-start"
               aria-label="Open full screen player"
-              onClick={() => playerStore.setFullscreen(true)}
+              onClick={() => openPlayerWithMorph(miniArtRef ?? null)}
             >
-              <LcdArtwork track={current} />
+              <LcdArtwork track={current} ref={(el) => (miniArtRef = el)} />
               <span class="flex min-w-0 flex-col pb-1">
                 <span class="type-body-emphasized">
                   <SongTitle
@@ -218,9 +220,7 @@ export function MiniPlayer() {
               aria-label={playerStore.playing || playerStore.loading ? 'Pause' : 'Play'}
               onClick={() => playerStore.toggle()}
             >
-              <Show when={playerStore.playing || playerStore.loading} fallback={<PlayIcon size={26} />}>
-                <PauseIcon size={26} />
-              </Show>
+              <PlayPause playing={playerStore.playing || playerStore.loading} size={26} />
             </button>
             <MiniProgress />
           </div>
@@ -230,13 +230,13 @@ export function MiniPlayer() {
   );
 }
 
-function LcdArtwork(props: { track: Track }) {
+function LcdArtwork(props: { track: Track; ref?: (el: HTMLSpanElement) => void }) {
   const thumb = () => {
     const raw = thumbCandidates(props.track)[0] ?? null;
     return raw ? sizedArtwork(raw, 38) : null;
   };
   return (
-    <span class="relative block size-[38px] flex-none overflow-hidden rounded-[6px] bg-joe artwork-stroke">
+    <span ref={props.ref} class="relative block size-[38px] flex-none overflow-hidden rounded-[6px] bg-joe artwork-stroke">
       <Show when={thumb()}>
         {(src) => (
           <img

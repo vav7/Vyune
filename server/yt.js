@@ -14,6 +14,7 @@
 import { isBlacklisted, searchableTitle } from './match.js';
 import { Innertube, Platform, UniversalCache } from 'youtubei.js';
 import { safeFetch, withTimeout } from './cache.js';
+import { extractSocialMap, wikiSocial } from './social.js';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
@@ -102,27 +103,34 @@ export function getYT() {
 
 /** Bump googleusercontent/ggpht art URLs to 1080px. They arrive at 60-544px
  *  with a zoo of suffix formats (=s60-c, =w120-h120-l90-rj, ?w=544 …). */
-export function hiRes(url) {
+export function hiRes(url, px = 1080) {
   if (!url) return url;
   const u = String(url);
   if (/\.(googleusercontent|ggpht)\.com/.test(u)) {
     const base = u.split(/[=?]/)[0];
-    return `${base}=w1080-h1080-l90-rj`;
+    return `${base}=w${px}-h${px}-l90-rj`;
   }
   return u
-    .replace(/([?&])w=\d+/, '$1w=1080')
-    .replace(/=w\d+-h\d+(-[a-z0-9-]+)?$/, '=w1080-h1080$1')
-    .replace(/-w\d+-h\d+(-l90-rj)?$/, '-w1080-h1080$1');
+    .replace(/([?&])w=\d+/, `$1w=${px}`)
+    .replace(/=w\d+-h\d+(-[a-z0-9-]+)?$/, `=w${px}-h${px}$1`)
+    .replace(/-w\d+-h\d+(-l\d+-r[jw])?$/, `-w${px}-h${px}$1`);
 }
 
 export function pickThumb(thumbs, want = 'high') {
   if (!thumbs?.length) return null;
   const byW = [...thumbs].sort((a, b) => (b.width || 0) - (a.width || 0));
-  if (want === 'low') return byW[byW.length - 1].url;
+  if (want === 'low') return hiRes(byW[byW.length - 1].url, 226);
   // For music releases and tracks, square (1:1) is the official release artwork; prefer it if present
   const squares = byW.filter((t) => t.width && t.height && Math.abs(t.width - t.height) / t.width < 0.15);
   const picked = (squares[0] || byW[0]).url;
-  return hiRes(picked);
+  return hiRes(picked, want === 'poster' ? 1080 : 544);
+}
+
+/** Exact thumbnail helper for Music Videos / Live Performances (keeps original dimensions and URL intact). */
+function pickWideThumb(thumbs, videoId) {
+  const list = [...(thumbs || [])].sort((a, b) => (b.width || 0) - (a.width || 0));
+  if (list[0]?.url) return list[0].url;
+  return videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : null;
 }
 
 /** Artist headers have landscape channel art; never run it through square hiRes(). */
@@ -133,8 +141,7 @@ function pickArtistBanner(thumbs) {
   const source = landscape[0];
   if (!source) return null;
 
-  // Ask YouTube's image CDN for a 1920px version at the source's native ratio.
-  // The old hiRes() helper always requested 1080x1080, cropping channel art.
+  // Ask YouTube's image CDN for a 1920px prewarmed edge JPEG at the source's native ratio.
   if (/\.(?:googleusercontent|ggpht)\.com/i.test(source.url)) {
     const height = Math.round(1920 / (source.width / source.height));
     return `${source.url.split(/[=?]/)[0]}=w1920-h${height}-l90-rj`;
@@ -649,10 +656,16 @@ export async function getArtistPage(artistId) {
       listeners,
       thumb,
       topSongs: [],
+      videos: [],
+      liveVideos: [],
       sections: [],
       similar: [],
       discography: [],
+      links: [],
+      aboutMeta: null,
     };
+
+    const aboutPromise = fetchArtistAbout(yt, artistId, data, name);
 
     const discoEndpoints = {};
     const discoSeed = []; // visible carousel rows (fallback + merge source)
@@ -705,6 +718,36 @@ export async function getArtistPage(artistId) {
           token = collectRenderers(more.data, 'continuationItemRenderer')[0]
             ?.continuationEndpoint?.continuationCommand?.token || null;
         }
+        // If YouTube Music truncated the shelf at 5 items behind "See all" (bottomEndpoint / header endpoint), fetch full song list!
+        const allEp =
+          shelf.bottomEndpoint?.browseEndpoint ||
+          shelf.title?.runs?.[0]?.navigationEndpoint?.browseEndpoint ||
+          null;
+        if (page.topSongs.length <= 6 && allEp?.browseId) {
+          const fullSongsResp = await withTimeout(
+            yt.actions.execute('/browse', {
+              browseId: allEp.browseId,
+              ...(allEp.params ? { params: allEp.params } : {}),
+              client: 'YTMUSIC',
+              parse: false,
+            }),
+            5000,
+            null,
+          ).catch(() => null);
+          if (fullSongsResp?.data) {
+            const fullRows = collectRenderers(fullSongsResp.data, 'musicResponsiveListItemRenderer')
+              .map(mapRawListItem)
+              .filter((track) => track && (!isArtistSongsShelf || !/video/i.test(track.type || '')))
+              .map((track) =>
+                isArtistSongsShelf && track.artistIds?.includes(artistId)
+                  ? { ...track, isUpload: false }
+                  : track,
+              );
+            if (fullRows.length > page.topSongs.length) {
+              page.topSongs = fullRows;
+            }
+          }
+        }
       }
     }
 
@@ -755,12 +798,45 @@ export async function getArtistPage(artistId) {
         continue;
       }
       if (/^albums?$|singles/.test(tl)) continue; // superseded by discography
-      if (/video|live|performance/.test(tl)) continue; // music-only surfaces
+      if (/video|live|performance|concert/.test(tl)) {
+        const videoEntries = (car.contents || [])
+          .map((c) => c.musicTwoRowItemRenderer || c.musicResponsiveListItemRenderer)
+          .filter(Boolean)
+          .map((r) => {
+            const nav = r.title?.runs?.[0]?.navigationEndpoint || r.navigationEndpoint || {};
+            const vid =
+              nav.watchEndpoint?.videoId ||
+              r.playlistItemData?.videoId ||
+              r.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId ||
+              null;
+            const vTitle = runsText(r.title) || r.title?.text || '';
+            const vSub =
+              runsText(r.subtitle) ||
+              (r.subtitle?.runs || []).map((x) => x.text).join('') ||
+              null;
+            if (!vid || !/^[a-zA-Z0-9_-]{11}$/.test(vid) || !vTitle) return null;
+            return {
+              id: vid,
+              title: vTitle,
+              subtitle: vSub,
+              thumb: pickWideThumb(rawTwoRowThumbnails(r), vid),
+              kind: /live|performance|concert|session|unplugged/i.test(tl) || /\b(?:live|concert|session|unplugged)\b/i.test(vTitle) ? 'live' : 'mv',
+            };
+          })
+          .filter(Boolean);
+        for (const v of videoEntries) {
+          if (v.kind === 'live') page.liveVideos.push(v);
+          else page.videos.push(v);
+        }
+        continue;
+      }
       // Artist pages should lead with the catalogue's songs and releases.
       // User-made playlists and radio mixes belong in their own destinations.
       const artistItems = items.filter((item) => item.kind !== 'playlist' && item.kind !== 'radio');
       if (artistItems.length) page.sections.push({ title: title || 'More', items: artistItems });
     }
+    page.videos = dedupById(page.videos);
+    page.liveVideos = dedupById(page.liveVideos);
 
     /* Full discography via MPAD browse. The params are universal across
        artists, so when a header carries no endpoint (Dr. Dre etc.) we
@@ -826,7 +902,16 @@ export async function getArtistPage(artistId) {
       page.discography = discoSeed.filter((c) => (seen.has(c.id) ? false : seen.add(c.id)));
     }
 
+    const about = await aboutPromise.catch(() => null);
+    if (about) {
+      if (about.description && (!page.description || about.description.length > page.description.length)) {
+        page.description = about.description;
+      }
+      if (about.links?.length) page.links = about.links;
+      if (about.meta) page.aboutMeta = about.meta;
+    }
     if (!page.description && page.name && page.name !== 'Artist') page.description = await wikipediaBio(page.name);
+    page.description = cleanBioText(page.description);
     try {
       page.radioId = null;
     } catch {}
@@ -835,6 +920,145 @@ export async function getArtistPage(artistId) {
     console.error('[yt] artist page failed:', err.message);
     return null;
   }
+}
+
+function cleanBioText(text) {
+  if (!text || typeof text !== 'string') return null;
+  const cleaned = text
+    .replace(/(?:\r?\n|\s)*(?:Description\s+provided\s+by|From)\s+Wikipedia(?:,\s*the\s+free\s+encyclopedia)?\.?(?:\s*\([^)]*\))?\s*$/i, '')
+    .replace(/(?:\r?\n|\s)*Wikipedia\.?\s*$/i, '')
+    .trim();
+  return cleaned || null;
+}
+
+function unwrapRedirectUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  let u = rawUrl.trim();
+  if (!u) return null;
+  if (u.startsWith('//')) u = `https:${u}`;
+  else if (!/^https?:\/\//i.test(u)) u = `https://${u}`;
+  try {
+    const parsed = new URL(u);
+    if (/youtube\.com$/i.test(parsed.hostname) && parsed.pathname === '/redirect') {
+      const target = parsed.searchParams.get('q');
+      if (target) return unwrapRedirectUrl(target);
+    }
+    return /^https?:$/i.test(parsed.protocol) ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchArtistAbout(yt, artistId, rawData, artistName = '') {
+  const rawLinkUrls = [];
+  const links = [];
+  const seenUrls = new Set();
+  const addLink = (title, rawUrl) => {
+    if (rawUrl) rawLinkUrls.push(rawUrl);
+    const url = unwrapRedirectUrl(rawUrl);
+    if (!url) return;
+    const norm = url.replace(/\/+$/, '').toLowerCase();
+    if (seenUrls.has(norm)) return;
+    seenUrls.add(norm);
+    let label = String(title || '').trim();
+    if (!label) {
+      try {
+        label = new URL(url).hostname.replace(/^www\./i, '');
+      } catch {
+        label = 'Link';
+      }
+    }
+    links.push({ title: label, url });
+  };
+
+  let description = null;
+  let meta = null;
+
+  const inspectNodes = (node) => {
+    for (const vm of collectRenderers(node, 'aboutChannelViewModel')) {
+      if (vm.description && !description) description = String(vm.description).trim();
+      for (const lv of vm.links || []) {
+        const lm = lv?.channelExternalLinkViewModel || lv;
+        const t = lm?.title?.content || runsText(lm?.title) || '';
+        const l =
+          lm?.link?.content ||
+          runsText(lm?.link) ||
+          lm?.link?.commandRuns?.[0]?.onTap?.innertubeCommand?.urlEndpoint?.url ||
+          '';
+        addLink(t, l);
+      }
+      if (!meta && (vm.viewCountText || vm.country || vm.joinedDateText)) {
+        meta = {
+          views: vm.viewCountText ? String(vm.viewCountText).replace(/\s*views?\s*$/i, '').trim() : null,
+          country: vm.country ? String(vm.country).trim() : null,
+          joined: runsText(vm.joinedDateText) || null,
+        };
+      }
+    }
+    for (const lm of collectRenderers(node, 'channelExternalLinkViewModel')) {
+      const t = lm?.title?.content || runsText(lm?.title) || '';
+      const l =
+        lm?.link?.content ||
+        runsText(lm?.link) ||
+        lm?.link?.commandRuns?.[0]?.onTap?.innertubeCommand?.urlEndpoint?.url ||
+        '';
+      addLink(t, l);
+    }
+    for (const legacy of collectRenderers(node, 'channelAboutFullMetadataRenderer')) {
+      const d = runsText(legacy.description);
+      if (d && !description) description = d;
+      for (const pl of legacy.primaryLinks || []) {
+        addLink(runsText(pl.title), pl.navigationEndpoint?.urlEndpoint?.url);
+      }
+    }
+  };
+
+  if (rawData) inspectNodes(rawData);
+
+  const wikiPromise = artistName ? wikiSocial(artistName).catch(() => ({})) : Promise.resolve({});
+
+  try {
+    const ch = await withTimeout(yt.getChannel(artistId), 3200, null).catch(() => null);
+    if (ch?.getAbout) {
+      const about = await withTimeout(ch.getAbout(), 3200, null).catch(() => null);
+      if (about) {
+        if (typeof about.description === 'string' && about.description.trim()) {
+          description = about.description.trim();
+        } else if (about.description?.toString) {
+          const s = about.description.toString();
+          if (s && s !== 'undefined') description = s.trim();
+        }
+        for (const item of about.links || []) {
+          const t = item?.title?.toString?.() || item?.title?.text || '';
+          const l = item?.link?.toString?.() || item?.link?.text || '';
+          addLink(t, l);
+        }
+        for (const pl of about.primary_links || []) {
+          const t = pl?.title?.toString?.() || pl?.title?.text || '';
+          const u = pl?.endpoint?.payload?.url || pl?.endpoint?.metadata?.url || '';
+          addLink(t, u);
+        }
+        if (!meta && (about.view_count || about.country || about.joined_date)) {
+          meta = {
+            views: about.view_count ? String(about.view_count).replace(/\s*views?\s*$/i, '').trim() : null,
+            country: about.country ? String(about.country).trim() : null,
+            joined: about.joined_date?.toString?.() || null,
+          };
+        }
+      }
+    }
+  } catch {}
+
+  // Merge verified Wikidata social handles alongside any InnerTube links (VyuneHD pattern)
+  const wiki = await wikiPromise;
+  const ytSocials = extractSocialMap(rawLinkUrls);
+  const mergedSocials = { ...wiki, ...ytSocials };
+  for (const [label, url] of Object.entries(mergedSocials)) {
+    addLink(label, url);
+  }
+
+  if (!links.length && !description && !meta) return null;
+  return { description, links: links.slice(0, 12), meta };
 }
 
 /** A short biography from Wikipedia when YouTube Music has none; only accepted if it is plainly a musician. */
@@ -870,7 +1094,13 @@ export async function getAlbumPage(albumId) {
       // new renderer variants. Treat that as a partial response and try raw
       // InnerTube JSON before the route turns a valid release into an empty
       // album page.
-      if (parsed?.tracks?.length) return parsed;
+      if (parsed?.tracks?.length) {
+        if (!parsed.description) {
+          const rawDesc = await withTimeout(rawBrowse(albumId), 2200, null).catch(() => null);
+          parsed.description = runsText(collectRenderers(rawDesc?.data, 'musicDescriptionShelfRenderer')[0]?.description) || null;
+        }
+        return parsed;
+      }
     }
 
     // The parsed album classes can reject newer InnerTube renderer nodes.
@@ -923,8 +1153,16 @@ export async function getAlbumPage(albumId) {
       })
       .filter(Boolean);
     if (!tracks.length) return null;
+    const descShelf = collectRenderers(raw.data, 'musicDescriptionShelfRenderer')[0];
+    const description = cleanBioText(
+      runsText(h.description) ||
+        h.description?.text ||
+        runsText(descShelf?.description) ||
+        descShelf?.description?.text ||
+        null,
+    );
     const year = (subtitleText.match(/\b(?:19|20)\d{2}\b/) || [])[0] || null;
-    return { id: albumId, title, subtitle: subtitleText || `${tracks.length} tracks`, year, thumb, artists: authors, tracks };
+    return { id: albumId, title, subtitle: subtitleText || `${tracks.length} tracks`, year, thumb, description, artists: authors, tracks };
   } catch (err) {
     console.error('[yt] album page failed:', err.message);
     return null;
@@ -1305,7 +1543,8 @@ function mapPlaylistHeader(renderer) {
       renderer.thumbnail?.thumbnails ||
       [],
   );
-  return { title, author, count, thumb };
+  const description = runsText(renderer.description) || renderer.description?.text || null;
+  return { title, author, count, thumb, description };
 }
 
 /**
@@ -1361,11 +1600,18 @@ export async function getPlaylist(playlistId, { pages: maxPages = 4 } = {}) {
     if (!tracks.length) return null;
 
     const subtitleBits = [header.author, header.count].filter(Boolean);
+    const descShelf = collectRenderers(resp.data, 'musicDescriptionShelfRenderer')[0];
+    const description =
+      header.description ||
+      runsText(descShelf?.description) ||
+      descShelf?.description?.text ||
+      null;
     return {
       id: playlistId,
       title: header.title || playlistId,
       subtitle: subtitleBits.length ? subtitleBits.join(' • ') : null,
       thumb: header.thumb || tracks[0]?.thumb || null,
+      description,
       tracks,
       // true while more pages exist upstream that this answer has not fetched yet
       partial: !!token && pages >= maxPages,
@@ -1629,6 +1875,12 @@ const FAST_CLIENTS = [
     id: '82',
     ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
   },
+  {
+    name: 'ANDROID_VR',
+    version: '1.60.19',
+    id: '28',
+    ua: 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
+  },
 ];
 
 const fastClientCooldown = new Map();
@@ -1711,7 +1963,7 @@ export async function resolveFastAudio(videoId, preferOpus = false) {
     const key = `${client.name}:${videoId}`;
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 2500);
+      const timer = setTimeout(() => ctrl.abort(), 1800);
 
       const headers = {
         'Content-Type': 'application/json',

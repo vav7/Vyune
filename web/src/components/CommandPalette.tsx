@@ -15,6 +15,9 @@ import {
   Volume2,
   X,
 } from 'lucide-solid';
+import { Icon } from '@/components/icons/Icon';
+import { GlassPanel } from '@/components/ui/glass/GlassPanel';
+import { animate, prefersReducedMotion, SPRING_MENU } from '@/lib/motion';
 import { A, useNavigate } from '@solidjs/router';
 import { playerStore } from '@/store/player';
 import { uiStore } from '@/store/ui';
@@ -54,12 +57,15 @@ export function CommandPalette() {
   const [open, setOpen] = createSignal(false);
   const [query, setQuery] = createSignal('');
   const [selected, setSelected] = createSignal(0);
+  let backdropRef: HTMLDivElement | undefined;
+  let dialogRef: HTMLDivElement | undefined;
+  let closing = false;
 
   const actions = createMemo<Action[]>(() => [
     {
       label: () => 'Search',
       keywords: () => ['search', 'find'],
-      icon: () => <Search size={16} />,
+      icon: () => <Icon of={Search} size={16} />,
       perform: () => {
         if (location.pathname !== '/search') navigate('/search');
         requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById('global-search')?.focus()));
@@ -69,35 +75,35 @@ export function CommandPalette() {
     {
       label: () => 'Settings',
       keywords: () => ['settings', 'prefs', 'preferences'],
-      icon: () => <Settings size={16} />,
+      icon: () => <Icon of={Settings} size={16} />,
       perform: () => playerStore.showToast('All audio & visual settings are active'),
       when: () => true,
     },
     {
       label: () => 'Open Lyrics',
       keywords: () => ['lyrics', 'words', 'sing'],
-      icon: () => <Sparkles size={16} />,
+      icon: () => <Icon of={Sparkles} size={16} />,
       perform: () => uiStore.toggleSidePanel('lyrics'),
       when: () => !!playerStore.current,
     },
     {
       label: () => (playerStore.shuffle ? 'Shuffle: On' : 'Shuffle: Off'),
       keywords: () => ['shuffle', 'random'],
-      icon: () => <Sparkles size={16} />,
+      icon: () => <Icon of={Sparkles} size={16} />,
       perform: () => playerStore.toggleShuffle(),
       when: () => true,
     },
     {
       label: () => (playerStore.muted ? 'Unmute audio' : 'Mute audio'),
       keywords: () => ['mute', 'unmute', 'sound', 'volume'],
-      icon: () => <Volume2 size={16} />,
+      icon: () => <Icon of={Volume2} size={16} />,
       perform: () => playerStore.toggleMute(),
       when: () => true,
     },
     {
       label: () => 'Browse',
       keywords: () => ['browse', 'genres', 'charts'],
-      icon: () => <ChevronRight size={16} />,
+      icon: () => <Icon of={ChevronRight} size={16} />,
       perform: () => {},
       href: '/browse',
       when: () => true,
@@ -105,7 +111,7 @@ export function CommandPalette() {
     {
       label: () => 'Favorites',
       keywords: () => ['favorites', 'liked', 'songs'],
-      icon: () => <Sparkles size={16} />,
+      icon: () => <Icon of={Sparkles} size={16} />,
       perform: () => {},
       href: '/favorites',
       when: () => true,
@@ -113,7 +119,7 @@ export function CommandPalette() {
     {
       label: () => 'Up Next',
       keywords: () => ['queue', 'up next'],
-      icon: () => <ChevronDown size={16} />,
+      icon: () => <Icon of={ChevronDown} size={16} />,
       perform: () => {},
       href: '/queue',
       when: () => true,
@@ -121,56 +127,59 @@ export function CommandPalette() {
     {
       label: () => (playerStore.playing ? 'Pause' : 'Play'),
       keywords: () => ['play', 'pause', 'space'],
-      icon: () => (playerStore.playing ? <X size={16} /> : <Check size={16} />),
+      icon: () => (playerStore.playing ? <Icon of={X} size={16} /> : <Icon of={Check} size={16} />),
       perform: () => playerStore.toggle(),
       when: () => !!playerStore.current,
     },
     {
       label: () => 'Next track',
       keywords: () => ['next', 'skip'],
-      icon: () => <ChevronRight size={16} />,
+      icon: () => <Icon of={ChevronRight} size={16} />,
       perform: () => playerStore.next(false),
       when: () => !!playerStore.current,
     },
     {
       label: () => (uiStore.sidebarHidden ? 'Show sidebar' : 'Hide sidebar'),
       keywords: () => ['sidebar', 'menu', 'nav'],
-      icon: () => <Key size={16} />,
+      icon: () => <Icon of={Key} size={16} />,
       perform: () => uiStore.toggleSidebar(),
       when: () => true,
     },
     {
       label: () => (playerStore.fullscreen ? 'Exit full screen' : 'Enter full screen'),
       keywords: () => ['fullscreen', 'full', 'screen'],
-      icon: () => <ExternalLink size={16} />,
+      icon: () => <Icon of={ExternalLink} size={16} />,
       perform: () => playerStore.setFullscreen(!playerStore.fullscreen),
       when: () => !!playerStore.current,
     },
     {
       label: () => `Player mode: ${ART_MODE_LABEL[artModeStore.mode] || artModeStore.mode}`,
       keywords: () => ['art', 'mode', 'artwork', 'visual', 'visualizer', 'mv', 'video'],
-      icon: () => <Sparkles size={16} />,
+      icon: () => <Icon of={Sparkles} size={16} />,
       perform: () => artModeStore.cycle(),
-      when: () => !!playerStore.current,
+      when: () =>
+        !!playerStore.current &&
+        !playerStore.current.originalVideoSound &&
+        artModeStore.cinemaVideoForTrack?.trackId !== playerStore.current.id,
     },
     {
       label: () => (albumVideoStore.on ? 'Disable album videos' : 'Enable album videos'),
       keywords: () => ['video', 'mv', 'album'],
-      icon: () => <ExternalLink size={16} />,
+      icon: () => <Icon of={ExternalLink} size={16} />,
       perform: () => albumVideoStore.toggle(),
       when: () => !!playerStore.current,
     },
     {
       label: () => 'Clear queue',
       keywords: () => ['clear', 'queue', 'empty'],
-      icon: () => <Trash2 size={16} />,
+      icon: () => <Icon of={Trash2} size={16} />,
       perform: () => playerStore.clearQueue(),
       when: () => playerStore.queue.length > 0,
     },
     {
       label: () => 'Copy the share link',
       keywords: () => ['copy', 'link', 'share'],
-      icon: () => <Copy size={16} />,
+      icon: () => <Icon of={Copy} size={16} />,
       perform: () => {
         const id = playerStore.current?.id;
         if (!id) return;
@@ -193,11 +202,42 @@ export function CommandPalette() {
       .map((entry) => entry.action);
   });
 
-  const close = () => {
+  const finishClose = () => {
+    closing = false;
     setOpen(false);
     setQuery('');
     setSelected(0);
   };
+
+  const close = () => {
+    if (!open() || closing) return;
+    closing = true;
+    if (!dialogRef?.isConnected) return finishClose();
+    const reduce = prefersReducedMotion();
+    if (backdropRef) {
+      animate(backdropRef, { opacity: [1, 0] }, { duration: reduce ? 0.01 : 0.13, ease: 'easeOut' });
+    }
+    const anim = animate(
+      dialogRef,
+      { opacity: [1, 0], scale: [1, 0.96], y: [0, -6] },
+      { duration: reduce ? 0.01 : 0.13, ease: [0.4, 0, 1, 1] },
+    );
+    anim.then(finishClose, finishClose);
+  };
+
+  createEffect(() => {
+    if (!open() || !dialogRef) return;
+    closing = false;
+    const reduce = prefersReducedMotion();
+    if (backdropRef) {
+      animate(backdropRef, { opacity: [0, 1] }, { duration: reduce ? 0.01 : 0.18, ease: 'easeOut' });
+    }
+    animate(
+      dialogRef,
+      { opacity: [0, 1], scale: [0.96, 1], y: [-8, 0] },
+      reduce ? { duration: 0.01 } : SPRING_MENU,
+    );
+  });
 
   const choose = (action: Action) => {
     if (action.href) {
@@ -232,10 +272,12 @@ export function CommandPalette() {
 
   onMount(() => {
     const onToggle = () => {
-      setOpen((value) => !value);
-      if (!open()) {
+      if (open()) {
+        close();
+      } else {
         setQuery('');
         setSelected(0);
+        setOpen(true);
       }
     };
 
@@ -258,10 +300,16 @@ export function CommandPalette() {
   return (
     <Show when={open()}>
       <div class="command-palette fixed inset-0 z-[var(--z-modal)] flex items-start justify-center pt-[14vh] px-4" role="dialog" aria-modal="true" aria-label="Command palette">
-        <div class="fixed inset-0 bg-black/55 backdrop-blur-[16px] animate-[fade-in_180ms_ease-out]" onClick={close} />
-        <div class="relative w-full max-w-[580px] overflow-hidden rounded-[20px] bg-black/50 backdrop-blur-[32px] backdrop-saturate-[2] border border-white/18 shadow-[0_36px_90px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.55),inset_0_0_0_1px_rgba(255,255,255,0.1)] animate-[zoom_180ms_cubic-bezier(0.16,1,0.3,1)]">
+        <div ref={backdropRef} class="fixed inset-0 bg-black/55 backdrop-blur-[16px]" onClick={close} />
+        <GlassPanel
+          ref={(el) => (dialogRef = el)}
+          tier="thick"
+          radius={20}
+          glint
+          class="relative w-full max-w-[580px] overflow-hidden"
+        >
           <div class="flex items-center gap-3 px-4 py-3.5 border-b border-white/12 bg-white/[0.04]">
-            <Search size={18} class="text-white/70" />
+            <Icon of={Search} size={18} class="text-white/70" />
             <input
               class="w-full bg-transparent text-[15px] font-medium text-white placeholder-white/40 outline-none"
               placeholder="Type a command or jump to page…"
@@ -311,7 +359,7 @@ export function CommandPalette() {
               </For>
             </Show>
           </div>
-        </div>
+        </GlassPanel>
       </div>
     </Show>
   );

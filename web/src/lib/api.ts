@@ -60,9 +60,14 @@ export const api = {
     });
     if (track.explicit === true) p.set('explicit', '1');
     if (supportsOpusMse()) p.set('codec', 'opus');
-    // An upload or video-still track is not a guaranteed studio recording:
-    // resolve its official studio song recording before streaming.
-    if (track.isUpload || track.isVideo || isVideoThumbnail(track.thumb)) p.set('upload', '1');
+    // Play original video audio directly for Artist MVs / Live performances without studio swap.
+    if (track.originalVideoSound) {
+      p.set('direct', '1');
+    } else if (track.isUpload || track.isVideo || isVideoThumbnail(track.thumb)) {
+      // An upload or video-still track is not a guaranteed studio recording:
+      // resolve its official studio song recording before streaming.
+      p.set('upload', '1');
+    }
     if (refresh) p.set('refresh', '1');
     if (wrapper !== 'auto') p.set('wrapper', wrapper);
     return getJSON<StreamResult>(`/api/stream?${p}`, signal);
@@ -83,6 +88,7 @@ export const api = {
     if (track.channel) p.set('channel', track.channel);
     const hint = (track as Track & { _q?: string })._q;
     if (hint) p.set('q', hint);
+    if (track.originalVideoSound) p.set('preferCaptions', '1');
     if (opts.source) p.set('source', opts.source);
     if (opts.refresh) p.set('refresh', '1');
     return getJSON<LyricsResult>(`/api/lyrics?${p}`, signal);

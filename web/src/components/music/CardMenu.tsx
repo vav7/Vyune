@@ -1,5 +1,6 @@
 import { Link2, MoreHorizontal, Play, Radio } from 'lucide-solid';
 import { createSignal, Show } from 'solid-js';
+import { Icon } from '@/components/icons/Icon';
 import { Menu, MenuItem, MenuSeparator } from '@/components/Menu';
 import { playerStore } from '@/store/player';
 import { hrefFor } from './links';
@@ -20,7 +21,7 @@ export function CardMenu(props: { item: MusicItem; class?: string }) {
   return (
     <>
       <button
-        class={props.class}
+        class={`vy-more ${props.class ?? ''}`}
         aria-label={`More options for ${props.item.title}`}
         aria-haspopup="menu"
         aria-expanded={anchor() !== null}
@@ -32,14 +33,13 @@ export function CardMenu(props: { item: MusicItem; class?: string }) {
         }}
         onDblClick={(event) => event.stopPropagation()}
       >
-        <MoreHorizontal size={16} strokeWidth={2.2} />
+        <Icon of={MoreHorizontal} size={16} />
       </button>
       <Show when={anchor()}>
         <Menu anchor={anchor()!} onClose={close} label={props.item.title}>
           <MenuItem
-            icon={<Play size={15} />}
+            icon={<Icon of={Play} size={16} />}
             onSelect={() => {
-              close();
               // A radio starts from its first track; a playlist has none here,
               // so the route is the honest action.
               if (props.item.kind === 'radio' && props.item.track) playerStore.startRadio(props.item.track);
@@ -50,9 +50,8 @@ export function CardMenu(props: { item: MusicItem; class?: string }) {
           </MenuItem>
           <Show when={props.item.kind === 'radio' && props.item.track}>
             <MenuItem
-              icon={<Radio size={15} />}
+              icon={<Icon of={Radio} size={16} />}
               onSelect={() => {
-                close();
                 void playerStore.startRadio(props.item.track!);
               }}
             >
@@ -61,9 +60,8 @@ export function CardMenu(props: { item: MusicItem; class?: string }) {
           </Show>
           <MenuSeparator />
           <MenuItem
-            icon={<Link2 size={15} />}
+            icon={<Icon of={Link2} size={16} />}
             onSelect={() => {
-              close();
               void navigator.clipboard?.writeText(`${location.origin}${href() ?? '/'}`);
               playerStore.showToast('Share link copied');
             }}

@@ -204,6 +204,21 @@ export default {
         if (hits[0]?.id) videoId = hits[0].id;
       }
 
+      // 0. Artist Live Performance / Music Video mode: prioritize the video's own timed captions first
+      if (ctx.preferCaptions && videoId) {
+        const tracks = await getCaptionTracks(yt, videoId);
+        const baseUrl = pickBestCaptionTrack(tracks);
+        if (baseUrl) {
+          const lines = await parseCaptionTrack(baseUrl, io);
+          if (lines) {
+            return {
+              lines,
+              source: 'YouTube Captions',
+            };
+          }
+        }
+      }
+
       // 1. Native YouTube Music Timed Lyrics extraction
       if (videoId) {
         try {
@@ -221,16 +236,18 @@ export default {
           }
         } catch {}
 
-        // 2. Official Timed Captions extraction (backup for art tracks / MVs)
-        const tracks = await getCaptionTracks(yt, videoId);
-        const baseUrl = pickBestCaptionTrack(tracks);
-        if (baseUrl) {
-          const lines = await parseCaptionTrack(baseUrl, io);
-          if (lines) {
-            return {
-              lines,
-              source: 'YouTube Music',
-            };
+        // 2. Official Timed Captions extraction (lowest-priority fallback for studio tracks)
+        if (!ctx.preferCaptions) {
+          const tracks = await getCaptionTracks(yt, videoId);
+          const baseUrl = pickBestCaptionTrack(tracks);
+          if (baseUrl) {
+            const lines = await parseCaptionTrack(baseUrl, io);
+            if (lines) {
+              return {
+                lines,
+                source: 'YouTube Music',
+              };
+            }
           }
         }
       }

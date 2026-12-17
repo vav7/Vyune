@@ -1,5 +1,6 @@
 import { createMemo, createSignal } from 'solid-js';
 import { Link2, ListEnd, ListStart, MoreHorizontal, Radio, Star } from 'lucide-solid';
+import { Icon } from '@/components/icons/Icon';
 import { Menu, MenuItem, MenuSeparator } from '@/components/Menu';
 import type { Track } from '@/lib/types';
 import { playerStore } from '@/store/player';
@@ -15,7 +16,7 @@ export function TrackMenu(props: { track: Track; class?: string }) {
   return (
     <>
       <button
-        class={props.class}
+        class={`vy-more ${props.class ?? ''}`}
         aria-label={`More options for ${props.track.title}`}
         aria-haspopup="menu"
         aria-expanded={anchor() !== null}
@@ -26,26 +27,25 @@ export function TrackMenu(props: { track: Track; class?: string }) {
         }}
         onDblClick={(event) => event.stopPropagation()}
       >
-        <MoreHorizontal size={18} strokeWidth={2} />
+        <Icon of={MoreHorizontal} size={18} />
       </button>
       {anchor() && (
         <Menu anchor={anchor()!} onClose={close} label={props.track.title}>
-          <MenuItem icon={<ListStart size={15} />} onSelect={() => (close(), playerStore.enqueueNext(props.track))}>
+          <MenuItem icon={<Icon of={ListStart} size={16} />} onSelect={() => playerStore.enqueueNext(props.track)}>
             Play Next
           </MenuItem>
-          <MenuItem icon={<ListEnd size={15} />} onSelect={() => (close(), playerStore.enqueue(props.track))}>
+          <MenuItem icon={<Icon of={ListEnd} size={16} />} onSelect={() => playerStore.enqueue(props.track)}>
             Add to Queue
           </MenuItem>
           {props.track.source === 'yt' && (
-            <MenuItem icon={<Radio size={15} />} onSelect={() => (close(), void playerStore.startRadio(props.track))}>
+            <MenuItem icon={<Icon of={Radio} size={16} />} onSelect={() => void playerStore.startRadio(props.track)}>
               Start Radio
             </MenuItem>
           )}
           <MenuSeparator />
           <MenuItem
-            icon={<Star size={15} fill={liked() ? 'currentColor' : 'none'} />}
+            icon={<Icon of={Star} size={16} fill={liked() ? 'currentColor' : 'none'} />}
             onSelect={() => {
-              close();
               const added = playerStore.toggleFavorite(props.track);
               playerStore.showToast(added ? `♥ ${props.track.title}` : `Removed ${props.track.title}`);
             }}
@@ -54,9 +54,8 @@ export function TrackMenu(props: { track: Track; class?: string }) {
           </MenuItem>
           {props.track.source === 'yt' && (
             <MenuItem
-              icon={<Link2 size={15} />}
+              icon={<Icon of={Link2} size={16} />}
               onSelect={() => {
-                close();
                 void navigator.clipboard?.writeText(`${location.origin}/t/${props.track.id}`);
                 playerStore.showToast('Share link copied');
               }}

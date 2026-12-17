@@ -12,6 +12,7 @@ import { LyricClock } from '@/lib/clock';
 import { Check, ChevronDown, Languages, RotateCw, Type } from 'lucide-solid';
 import { createEffect, createMemo, createSignal, For, lazy, on, onCleanup, onMount, Show, Suspense } from 'solid-js';
 import { useQuery } from '@tanstack/solid-query';
+import { Icon } from '@/components/icons/Icon';
 import { Menu, MenuHeader, MenuItem, MenuSeparator } from '@/components/Menu';
 import { api } from '@/lib/api';
 import { queryClient } from '@/lib/queryClient';
@@ -125,32 +126,32 @@ function ProviderPicker(props: {
       class={
         props.full
           ? 'pointer-events-auto absolute top-4 left-0 z-20 flex items-center justify-between opacity-100 transition-opacity duration-500 group-data-[idle=true]:pointer-events-none group-data-[idle=true]:opacity-0'
-          : 'flex items-center justify-between px-4 pt-4 pb-1'
+          : 'flex items-center justify-between gap-2 overflow-hidden px-6 pt-4 pb-1'
       }
     >
       <div class="flex min-w-0 items-center gap-1.5">
         <button
-          class="inline-flex min-w-0 items-center gap-1.5 rounded-[10px] px-3 py-1.5 type-callout-emphasized text-secondary bg-white/[0.07] hover:bg-white/[0.13] hover:text-primary border border-white/12 shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_2px_8px_rgba(0,0,0,0.3)] transition-all duration-200"
+          class="vy-chip-glass inline-flex min-w-0 items-center gap-1.5 rounded-[12px] px-3 py-1.5 type-callout-emphasized text-white/95 hover:text-white hover:bg-white/[0.16] transition-colors duration-200"
           aria-haspopup="menu"
           aria-label="Lyrics provider"
           onClick={(e) => setAnchor(e.currentTarget)}
         >
-          {serving() && <Check size={13} class="flex-none text-key" aria-hidden="true" />}
+          {serving() && <Icon of={Check} size={14} class="flex-none text-white" />}
           <span class="max-w-32 truncate">{label()}</span>
           {lyricsStore.syncOffsetMs !== 0 && (
             <span class="font-mono text-[10px] text-amber-300 font-bold px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/30">
               {lyricsStore.syncOffsetMs > 0 ? `+${(lyricsStore.syncOffsetMs / 1000).toFixed(2)}s` : `${(lyricsStore.syncOffsetMs / 1000).toFixed(2)}s`}
             </span>
           )}
-          {props.loading ? <LoadingDots small /> : <ChevronDown size={14} />}
+          {props.loading ? <LoadingDots small /> : <Icon of={ChevronDown} size={14} />}
         </button>
       </div>
       {anchor() && (
         <Menu anchor={anchor()!} placement="below-end" onClose={close} label="Lyrics provider">
-          <MenuItem checked={!props.picked} onSelect={() => (close(), props.onPick(null))}>
+          <MenuItem checked={!props.picked} onSelect={() => props.onPick(null)}>
             Best available
           </MenuItem>
-          <MenuItem onSelect={() => (close(), props.onFindBest())}>
+          <MenuItem onSelect={() => props.onFindBest()}>
             Find best lyrics again
           </MenuItem>
           <MenuSeparator />
@@ -163,7 +164,7 @@ function ProviderPicker(props: {
             <MenuItem
               checked={props.picked ? props.picked.toLowerCase() === entry.source.toLowerCase() : props.result?.primary?.source === entry.source}
               trailing={<span class="type-caption-2">{TIER_LABEL[entry.tier] ?? entry.tier}</span>}
-              onSelect={() => (close(), props.onPick(entry.source))}
+              onSelect={() => props.onPick(entry.source)}
             >
               {entry.source}
             </MenuItem>
@@ -177,7 +178,7 @@ function ProviderPicker(props: {
           }).map((p) => (
             <MenuItem
               checked={props.picked?.toLowerCase() === p.toLowerCase()}
-              onSelect={() => (close(), props.onPick(p))}
+              onSelect={() => props.onPick(p)}
             >
               {p}
             </MenuItem>
@@ -272,22 +273,22 @@ function ProviderPicker(props: {
       <Show when={!props.full}>
         <div class="flex items-center gap-1.5">
           <button
-            class="grid size-8 place-items-center rounded-[8px] text-secondary hover:text-primary hover:bg-white/[0.1] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-200 active:scale-90 aria-pressed:bg-white/[0.16] aria-pressed:text-primary aria-pressed:shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]"
+            class="grid size-8 place-items-center rounded-[10px] text-primary/80 bg-white/[0.11] backdrop-blur-xl backdrop-saturate-[1.85] border border-white/16 shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_2px_10px_rgba(0,0,0,0.26)] hover:text-white hover:bg-white/[0.20] transition-all duration-200 active:scale-90 aria-pressed:bg-white/[0.26] aria-pressed:border-white/35 aria-pressed:text-white aria-pressed:shadow-[inset_0_1px_0_rgba(255,255,255,0.42),0_4px_12px_rgba(0,0,0,0.3)]"
             aria-label="Toggle romanized lyrics"
             aria-pressed={props.romanization}
             title="Romanization"
             onClick={props.onRomanization}
           >
-            <Type size={16} />
+            <Icon of={Type} size={16} />
           </button>
           <button
-            class="grid size-8 place-items-center rounded-[8px] text-secondary hover:text-primary hover:bg-white/[0.1] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-200 active:scale-90 aria-pressed:bg-white/[0.16] aria-pressed:text-primary aria-pressed:shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]"
+            class="grid size-8 place-items-center rounded-[10px] text-primary/80 bg-white/[0.11] backdrop-blur-xl backdrop-saturate-[1.85] border border-white/16 shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_2px_10px_rgba(0,0,0,0.26)] hover:text-white hover:bg-white/[0.20] transition-all duration-200 active:scale-90 aria-pressed:bg-white/[0.26] aria-pressed:border-white/35 aria-pressed:text-white aria-pressed:shadow-[inset_0_1px_0_rgba(255,255,255,0.42),0_4px_12px_rgba(0,0,0,0.3)]"
             aria-label="Toggle lyric translation"
             aria-pressed={props.translation}
             title="Translation"
             onClick={props.onTranslation}
           >
-            <Languages size={16} />
+            <Icon of={Languages} size={16} />
           </button>
         </div>
       </Show>
@@ -314,7 +315,7 @@ export function useLyricsResult() {
   };
   const requestKey = () => {
     const track = current();
-    return track ? `${key()}|${track.duration}` : '';
+    return track ? `${key()}|${track.duration}|${track.originalVideoSound ? 'cap' : 'std'}` : '';
   };
   // The pick has to be *read from the store*, not read through a getter: a
   // getter returns the same function every time, so the panel never heard
@@ -354,7 +355,8 @@ export function useLyricsResult() {
     const source = only();
     const upgrading = !!query.data?.upgrading;
     const rk = requestKey();
-    if (source || !upgrading || !rk) return;
+    // Direct MV/Live captions lock immediately onto the selected YouTube caption without polling override.
+    if (source || !upgrading || !rk || current()?.originalVideoSound) return;
     if (upgradeWatchers.has(rk)) return;
     upgradeWatchers.add(rk);
     let cancelled = false;
@@ -451,20 +453,59 @@ export function LyricPreview() {
   const primary = createMemo(() =>
     query.data?.status === 'ok' && query.data.primary?.isSynced ? query.data.primary : null,
   );
-  const lines = createMemo(() =>
-    (primary()?.lines || []).filter((line) => !line.section && line.text?.some((part) => part.text?.trim())),
-  );
+  const lines = createMemo(() => {
+    const sheet = primary();
+    const vocals = (sheet?.lines || []).filter(
+      (line) => !line.section && !line.background && Number.isFinite(line.timestamp) && line.text?.some((part) => part.text?.trim()),
+    );
+    const isYt = /youtube/i.test(sheet?.source || '');
+    return vocals.map((l, i) => {
+      const limit = vocals[i + 1]?.timestamp ?? (duration() * 1000 || Infinity);
+      let end = l.timestamp;
+      const text = l.text.map((w, j) => {
+        const timestamp = Math.max(end, Number.isFinite(w.timestamp) ? w.timestamp : end);
+        const fallback = l.text[j + 1]?.timestamp || l.endtime;
+        const until = w.endtime > timestamp ? w.endtime : fallback;
+        end = Math.max(
+          timestamp + 1,
+          Math.min(
+            limit,
+            Number.isFinite(until) && until > timestamp ? until : timestamp + 350,
+            isYt && j === l.text.length - 1 ? timestamp + 1400 : Infinity,
+          ),
+        );
+        return { ...w, timestamp, endtime: end };
+      });
+      return {
+        ...l,
+        text,
+        endtime: Math.min(limit, l.isWordSynced ? end : l.endtime > l.timestamp ? l.endtime : l.timestamp + 4000),
+      };
+    });
+  });
 
   const effectiveMs = () => timeMs() + (lyricsStore.syncOffsetMs || 0);
+
+  const findLastActive = (all: LyricsLine[], ms: number) => {
+    let idx = -1;
+    for (let i = 0; i < all.length; i++) {
+      if (all[i]!.timestamp <= ms) idx = i;
+      else break;
+    }
+    return idx;
+  };
 
   const state = createMemo<'lyric' | 'instrumental' | 'vocals' | 'loading' | 'unavailable' | null>(() => {
     const sheet = primary();
     const all = lines();
     const ms = effectiveMs();
     if (!trackId()) return null;
-    const activeIndex = sheet?.isSynced
-      ? all.findIndex((line) => line.timestamp <= ms && (!line.endtime || line.endtime > ms))
-      : -1;
+    let activeIndex = -1;
+    if (sheet?.isSynced) {
+      const idx = findLastActive(all, ms);
+      const cur = idx >= 0 ? all[idx]! : null;
+      if (cur && (cur.endtime <= cur.timestamp || ms < cur.endtime)) activeIndex = idx;
+    }
     const nextIndex = sheet?.isSynced ? all.findIndex((line) => line.timestamp > ms) : -1;
     const lineIndex = sheet?.isSynced ? (activeIndex >= 0 ? activeIndex : nextIndex) : all.length ? 0 : -1;
     const line = lineIndex >= 0 ? all[lineIndex] : null;
@@ -487,8 +528,9 @@ export function LyricPreview() {
     const all = lines();
     const ms = effectiveMs();
     if (!sheet?.isSynced) return all.length ? 0 : -1;
-    const activeIndex = all.findIndex((line) => line.timestamp <= ms && (!line.endtime || line.endtime > ms));
-    if (activeIndex >= 0) return activeIndex;
+    const idx = findLastActive(all, ms);
+    const cur = idx >= 0 ? all[idx]! : null;
+    if (cur && (cur.endtime <= cur.timestamp || ms < cur.endtime)) return idx;
     const nextIndex = all.findIndex((line) => line.timestamp > ms);
     return nextIndex >= 0 ? nextIndex : all.length - 1;
   });
@@ -636,9 +678,10 @@ export function LyricPreview() {
         ref={box}
         class="fs-oneline-line"
         style={{
-          'font-family': LYRIC_FONT,
-          'font-weight': '750',
+          'font-family': 'var(--font-lyrics)',
+          'font-weight': '700',
           'letter-spacing': '-0.022em',
+          'font-synthesis': 'none',
         }}
       >
         <Show when={state() === 'lyric'}>
@@ -648,7 +691,16 @@ export function LyricPreview() {
               class="fs-oneline-words"
               dir={line()!.direction === 'rtl' ? 'rtl' : undefined}
             >
-              <For each={parts()}>{(part) => <span class="lyric-word">{part.text}</span>}</For>
+              <For each={parts()}>
+                {(part, i) => {
+                  const arr = parts();
+                  const txt =
+                    !part.part && i() < arr.length - 1 && !/\s$/.test(part.text) && !/^\s/.test(arr[i() + 1]?.text || '')
+                      ? `${part.text} `
+                      : part.text;
+                  return <span class="lyric-word">{txt}</span>;
+                }}
+              </For>
             </p>
           ) : (
             <p class="fs-oneline-words fs-oneline-words--solid">{text()}</p>
@@ -794,8 +846,8 @@ function PlainLyrics(props: { lines: LyricsLine[]; source: string; full: boolean
 
   const size = () =>
     props.full
-      ? 'text-[clamp(30px,3.6vw,54px)] leading-[1.12] font-[750] tracking-[-0.036em]'
-      : 'text-[27px] leading-[1.18] font-[750] tracking-[-0.03em]';
+      ? 'text-[clamp(40px,3.4vw,48px)] leading-[1.22] font-bold tracking-[-0.022em]'
+      : 'text-[28px] leading-[1.22] font-bold tracking-[-0.022em]';
 
   return (
     <div class="relative flex min-h-0 flex-1 flex-col">
@@ -805,10 +857,11 @@ function PlainLyrics(props: { lines: LyricsLine[]; source: string; full: boolean
       >
         <div
           class={`mx-auto w-full ${props.full ? 'max-w-[46rem]' : 'max-w-[34rem]'} px-6 sm:px-8 antialiased ${
-            props.full ? 'pt-4 pb-40' : 'pt-2 pb-24'
+            props.full ? 'pt-[34%] pb-40' : 'pt-4 pb-24'
           }`}
           style={{
-            'font-family': LYRIC_FONT,
+            'font-family': 'var(--font-lyrics)',
+            'font-synthesis': 'none',
             'font-optical-sizing': 'auto',
             'text-rendering': 'optimizeLegibility',
           }}
@@ -829,7 +882,7 @@ function PlainLyrics(props: { lines: LyricsLine[]; source: string; full: boolean
                 ref={(node) => {
                   rows[index] = node;
                 }}
-                class={`animate-lyric-rise mb-[0.42em] cursor-default transition-[color,text-shadow] duration-500 ease-out motion-reduce:animate-none ${size()} ${
+                class={`animate-lyric-rise ${props.full ? 'mb-[32px]' : 'mb-[24px]'} cursor-default transition-[color,text-shadow] duration-500 ease-out motion-reduce:animate-none ${size()} ${
                   isActive() ? 'text-white' : 'text-white/55 hover:text-white/85'
                 }`}
                 style={{ 'animation-delay': `${Math.min(index, 16) * 34}ms` }}
@@ -939,7 +992,7 @@ export function LyricsPanel(props: { variant?: 'panel' | 'full' }) {
                                 </>
                               ) : (
                                 <>
-                                  <RotateCw size={14} />
+                                  <Icon of={RotateCw} size={14} />
                                   <span>Find best lyrics</span>
                                 </>
                               )}
@@ -955,7 +1008,7 @@ export function LyricsPanel(props: { variant?: 'panel' | 'full' }) {
                             disabled={query.isFetching}
                             onClick={findBest}
                           >
-                            <RotateCw size={14} />
+                            <Icon of={RotateCw} size={14} />
                             <span>Try again</span>
                           </button>
                         </div>
@@ -977,7 +1030,7 @@ export function LyricsPanel(props: { variant?: 'panel' | 'full' }) {
                           </>
                         ) : (
                           <>
-                            <RotateCw size={14} />
+                            <Icon of={RotateCw} size={14} />
                             <span>Use the best available</span>
                           </>
                         )}
@@ -1004,7 +1057,7 @@ export function LyricsPanel(props: { variant?: 'panel' | 'full' }) {
                           </>
                         ) : (
                           <>
-                            <RotateCw size={14} />
+                            <Icon of={RotateCw} size={14} />
                             <span>Find synced lyrics</span>
                           </>
                         )}
@@ -1028,6 +1081,7 @@ export function LyricsPanel(props: { variant?: 'panel' | 'full' }) {
                 fontFamily={LYRIC_FONT}
                 translation={translation()}
                 romanization={romanization()}
+                source={timed()?.source}
               />
             </Suspense>
           </Show>

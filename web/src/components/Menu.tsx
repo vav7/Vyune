@@ -1,8 +1,25 @@
-import { createEffect, createSignal, onCleanup, onMount, type JSX } from 'solid-js';
+import { createContext, createEffect, createSignal, onCleanup, onMount, useContext, type JSX } from 'solid-js';
 import { Portal } from 'solid-js/web';
+import { autoUpdate, computePosition, flip, offset, shift, size, type Placement } from '@floating-ui/dom';
 import { Check } from 'lucide-solid';
+import { Icon } from '@/components/icons/Icon';
+import { animate, prefersReducedMotion, SPRING_MENU } from '@/lib/motion';
 
-export type MenuPlacement = 'above-start' | 'below-end';
+export type MenuPlacement = 'above-start' | 'above-end' | 'below-start' | 'below-end';
+
+const FLOATING_PLACEMENT: Record<MenuPlacement, Placement> = {
+  'above-start': 'top-start',
+  'above-end': 'top-end',
+  'below-start': 'bottom-start',
+  'below-end': 'bottom-end',
+};
+
+function transformOriginFor(resolved: Placement): string {
+  const [side, align] = resolved.split('-');
+  const y = side === 'top' ? 'bottom' : side === 'bottom' ? 'top' : 'center';
+  const x = align === 'start' ? 'left' : align === 'end' ? 'right' : 'center';
+  return `${y} ${x}`;
+}
 
 interface MenuProps {
   /** The element the menu opens from. */
@@ -10,65 +27,144 @@ interface MenuProps {
   placement?: MenuPlacement;
   onClose: () => void;
   label: string;
+  class?: string;
   children: JSX.Element;
 }
 
+const MenuCloseContext = createContext<(() => void) | null>(null);
+
+/** Request the enclosing Menu to play its exit animation and close. */
+export function useMenuClose() {
+  return useContext(MenuCloseContext);
+}
+
 /**
- * Apple's contextual menu (report §8): a glass panel, 185px minimum, 13px
- * items, hairline separators, red for destructive items. Closes on Escape, a
- * click outside, or a scroll of the page under it.
+ * Apple's contextual menu: positioned cleanly via Floating UI (viewport flip/shift/size),
+ * sprung in via GPU Motion transforms so opening/closing runs at a locked 60/120fps.
  */
 export function Menu(props: MenuProps) {
   const [position, setPosition] = createSignal<JSX.CSSProperties>({
     visibility: 'hidden',
+    position: 'fixed',
+    top: '0px',
+    left: '0px',
   });
   let panelRef!: HTMLDivElement;
+  let closed = false;
 
-  const updatePosition = () => {
-    const rect = props.anchor.getBoundingClientRect();
-    const gap = 6;
-    if ((props.placement ?? 'below-end') === 'above-start') {
-      setPosition({
-        left: `${Math.max(8, rect.left)}px`,
-        bottom: `${window.innerHeight - rect.top + gap}px`,
-        'max-height': `${rect.top - 2 * gap}px`,
-        visibility: 'visible',
-      });
-    } else {
-      setPosition({
-        right: `${Math.max(8, window.innerWidth - rect.right)}px`,
-        top: `${rect.bottom + gap}px`,
-        'max-height': `${window.innerHeight - rect.bottom - 2 * gap}px`,
-        visibility: 'visible',
-      });
+  const placement = () => props.placement ?? 'below-end';
+  const isAbove = () => placement().startsWith('above');
+
+  const updatePosition = async () => {
+    if (!panelRef || !props.anchor?.isConnected || closed) return;
+    const { x, y, placement: resolved, middlewareData } = await computePosition(props.anchor, panelRef, {
+      strategy: 'fixed',
+      placement: FLOATING_PLACEMENT[placement()],
+      middleware: [
+        offset(8),
+        flip({ padding: 8 }),
+        shift({ padding: 8 }),
+        size({
+          padding: 10,
+          apply({ availableHeight, elements }) {
+            elements.floating.style.maxHeight = `${Math.max(160, Math.floor(availableHeight))}px`;
+          },
+        }),
+      ],
+    });
+    if (closed) return;
+    void middlewareData;
+    setPosition({
+      position: 'fixed',
+      left: `${Math.round(x)}px`,
+      top: `${Math.round(y)}px`,
+      visibility: 'visible',
+      'transform-origin': transformOriginFor(resolved),
+    });
+  };
+
+  /** Every dismiss path goes through here: animate OUT on the compositor, then unmount. */
+  const requestClose = () => {
+    if (closed) return;
+    closed = true;
+    if (!panelRef?.isConnected) {
+      props.onClose();
+      return;
     }
+    const reduce = prefersReducedMotion();
+    const anim = animate(
+      panelRef,
+      {
+        opacity: [1, 0],
+        scale: [1, 0.94],
+        y: [0, isAbove() ? 4 : -4],
+      },
+      { duration: reduce ? 0.01 : 0.12, ease: [0.4, 0, 1, 1] },
+    );
+    anim.then(() => props.onClose(), () => props.onClose());
   };
 
   onMount(() => {
-    updatePosition();
+    void updatePosition().then(() => {
+      if (closed || !panelRef?.isConnected) return;
+      const reduce = prefersReducedMotion();
+      animate(
+        panelRef,
+        {
+          opacity: [0, 1],
+          scale: [0.9, 1],
+          y: [isAbove() ? 6 : -6, 0],
+        },
+        reduce ? { duration: 0.01 } : SPRING_MENU,
+      );
+      if (!reduce) {
+        const children = [...panelRef.children].slice(0, 10) as HTMLElement[];
+        children.forEach((child, i) => {
+          animate(
+            child,
+            { opacity: [0, 1], y: [-3, 0] },
+            { duration: 0.16, delay: 0.02 + i * 0.015, ease: [0.22, 1, 0.36, 1] },
+          );
+        });
+      }
+    });
+
+    const stopAutoUpdate = autoUpdate(props.anchor, panelRef, () => {
+      void updatePosition();
+    }, { ancestorScroll: false });
+    onCleanup(stopAutoUpdate);
   });
 
   createEffect(() => {
-    panelRef?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus({ preventScroll: true });
+    panelRef?.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)')?.focus({ preventScroll: true });
+    const getItems = () => [...(panelRef?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)') ?? [])];
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.stopPropagation();
-        props.onClose();
-        props.anchor.focus();
+        requestClose();
+        props.anchor.focus({ preventScroll: true });
       } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
-        const items = [
-          ...(panelRef?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)') ?? []),
-        ];
+        const items = getItems();
+        if (!items.length) return;
         const index = items.indexOf(document.activeElement as HTMLElement);
         const next = event.key === 'ArrowDown' ? index + 1 : index - 1;
-        items[(next + items.length) % items.length]?.focus();
+        items[(next + items.length) % items.length]?.focus({ preventScroll: true });
+      } else if (event.key === 'Home') {
+        event.preventDefault();
+        getItems()[0]?.focus({ preventScroll: true });
+      } else if (event.key === 'End') {
+        event.preventDefault();
+        const items = getItems();
+        items[items.length - 1]?.focus({ preventScroll: true });
+      } else if (event.key === 'Tab') {
+        requestClose();
       }
     };
     const onScroll = (event: Event) => {
-      if (!panelRef?.contains(event.target as Node)) props.onClose();
+      if (!panelRef?.contains(event.target as Node)) requestClose();
     };
-    const onResize = () => props.onClose();
+    const onResize = () => requestClose();
     document.addEventListener('keydown', onKey, true);
     document.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', onResize);
@@ -81,15 +177,25 @@ export function Menu(props: MenuProps) {
 
   return (
     <Portal>
-      <div class="fixed inset-0 z-[calc(var(--z-contextual-menus)-1)]" onPointerDown={() => props.onClose()} aria-hidden="true" />
       <div
-        ref={panelRef}
-        class="fixed z-(--z-contextual-menus) max-w-[320px] min-w-[195px] animate-menu-in overflow-y-auto rounded-[16px] bg-black/50 backdrop-blur-[32px] backdrop-saturate-[2] border border-white/18 p-1.5 shadow-[0_36px_90px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.55),inset_0_0_0_1px_rgba(255,255,255,0.1)]"
+        class="fixed inset-0 z-[calc(var(--z-contextual-menus)-1)]"
+        onPointerDown={(e) => {
+          e.preventDefault();
+          requestClose();
+        }}
+        aria-hidden="true"
+      />
+      <div
+        ref={(el) => (panelRef = el)}
+        data-glint
+        class={`vy-menu fixed z-(--z-contextual-menus) max-w-[320px] min-w-[226px] overflow-y-auto p-[5px] will-change-[transform,opacity] ${props.class ?? ''}`}
         style={position()}
         role="menu"
         aria-label={props.label}
       >
-        {props.children}
+        <MenuCloseContext.Provider value={requestClose}>
+          {props.children}
+        </MenuCloseContext.Provider>
       </div>
     </Portal>
   );
@@ -102,24 +208,31 @@ interface MenuItemProps {
   checked?: boolean | null;
   destructive?: boolean;
   disabled?: boolean;
+  /** Keep the menu open after selecting (e.g. live display previews). */
+  keepOpen?: boolean;
   /** Extra text at the trailing edge. */
   trailing?: JSX.Element;
   children: JSX.Element;
 }
 
 export function MenuItem(props: MenuItemProps) {
+  const closeMenu = useMenuClose();
   return (
     <button
-      class="flex min-h-8 w-full items-center gap-2.5 rounded-[8px] px-2.5 py-1.5 text-start type-body text-primary enabled:hover:bg-white/[0.12] enabled:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] focus-visible:bg-white/[0.12] transition-all duration-150 disabled:text-tertiary data-destructive:text-destructive"
+      type="button"
+      class="flex min-h-[38px] w-full items-center gap-3 rounded-[11px] px-3 py-1.5 text-start text-[14px] font-[450] tracking-[-0.01em] text-primary enabled:hover:bg-white/[0.14] enabled:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] focus-visible:bg-white/[0.14] disabled:text-tertiary data-destructive:text-destructive"
       role={props.checked === undefined ? 'menuitem' : 'menuitemradio'}
       aria-checked={props.checked === undefined ? undefined : !!props.checked}
       data-destructive={props.destructive || undefined}
       disabled={props.disabled}
-      onClick={() => props.onSelect()}
+      onClick={() => {
+        props.onSelect();
+        if (!props.keepOpen) closeMenu?.();
+      }}
     >
       {props.checked !== undefined && (
-        <span class="inline-grid w-3.5 flex-none place-items-center text-key">
-          {props.checked && <Check size={14} strokeWidth={2.6} />}
+        <span class="inline-grid w-4 flex-none place-items-center text-white">
+          {props.checked && <Icon of={Check} size={14} />}
         </span>
       )}
       {props.icon && <span class="inline-grid w-5 flex-none place-items-center text-secondary">{props.icon}</span>}

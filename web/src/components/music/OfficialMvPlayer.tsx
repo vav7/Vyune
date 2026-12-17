@@ -1,4 +1,4 @@
-import { createEffect, onCleanup, onMount } from 'solid-js';
+import { createEffect, createSignal, onCleanup, onMount } from 'solid-js';
 import { useQuery } from '@tanstack/solid-query';
 import { api, videoStreamUrl } from '@/lib/api';
 import { audio, playerStore } from '@/store/player';
@@ -11,6 +11,7 @@ import type { Track } from '@/lib/types';
  */
 export function OfficialMvPlayer(props: {
   track: Track;
+  videoIdOverride?: string | null;
   class?: string;
   onReady?: (ready: boolean) => void;
   onVideo?: (el: HTMLVideoElement) => void;
@@ -19,15 +20,65 @@ export function OfficialMvPlayer(props: {
   let lastLoadedId: string | null = null;
   let lastSeekAt = 0;
   let recoveredIds = new Set<string>();
+  let lockedBarVideoId: string | null = null;
+  let barChecks = 0;
+  const [barScale, setBarScale] = createSignal(1);
+  let barCanvas: HTMLCanvasElement | null = null;
+
+  const detectLetterboxBars = () => {
+    const id = videoId();
+    if (!id || lockedBarVideoId === id) return;
+    const el = videoEl;
+    if (!el || el.readyState < 2 || !el.videoWidth || !el.videoHeight) return;
+    try {
+      barCanvas ??= document.createElement('canvas');
+      const w = 32;
+      const h = 36;
+      barCanvas.width = w;
+      barCanvas.height = h;
+      const ctx = barCanvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return;
+      ctx.drawImage(el, 0, 0, w, h);
+      const data = ctx.getImageData(0, 0, w, h).data;
+      const rowMax = (y: number) => {
+        let peak = 0;
+        for (let x = 2; x < w - 2; x += 2) {
+          const i = (y * w + x) * 4;
+          const lum = Math.max(data[i]!, data[i + 1]!, data[i + 2]!);
+          if (lum > peak) peak = lum;
+        }
+        return peak;
+      };
+      // Ensure frame itself isn't a pure black fade-in before measuring bars
+      if (rowMax(Math.floor(h / 2)) < 24) return;
+      barChecks++;
+      let topBars = 0;
+      while (topBars < 11 && rowMax(topBars) < 16) topBars++;
+      let bottomBars = 0;
+      while (bottomBars < 11 && rowMax(h - 1 - bottomBars) < 16) bottomBars++;
+      const sym = Math.min(topBars, bottomBars);
+      if (sym >= 2) {
+        const activeFraction = (h - 2 * sym) / h;
+        const zoom = Math.min(1.45, Math.max(1, 1.02 / activeFraction));
+        setBarScale(zoom);
+        lockedBarVideoId = id;
+        clearTimeout(barTimer1);
+        clearTimeout(barTimer2);
+      } else if (barChecks >= 2) {
+        lockedBarVideoId = id;
+      }
+    } catch {}
+  };
 
   const mvQuery = useQuery(() => ({
     queryKey: ['mv-resolve-v9', props.track.id, props.track.title, (props.track.artists || []).join('|')],
     queryFn: ({ signal }) => api.resolveMv(props.track, signal),
+    enabled: !props.videoIdOverride,
     staleTime: (query) => (query.state.data?.videoId ? 24 * 60 * 60_000 : 30_000),
     retry: false,
   }));
 
-  const videoId = () => mvQuery.data?.videoId ?? null;
+  const videoId = () => props.videoIdOverride || mvQuery.data?.videoId || null;
 
   const syncToAudio = (forceSeek = false) => {
     const el = videoEl;
@@ -78,6 +129,9 @@ export function OfficialMvPlayer(props: {
     if (id === lastLoadedId) return;
     lastLoadedId = id;
     recoveredIds.delete(id);
+    lockedBarVideoId = null;
+    barChecks = 0;
+    setBarScale(1);
     props.onReady?.(false);
 
     if (videoEl) {
@@ -125,10 +179,22 @@ export function OfficialMvPlayer(props: {
     });
   });
 
+  let barTimer1 = 0;
+  let barTimer2 = 0;
   const markReady = () => {
     props.onReady?.(true);
     syncToAudio(false);
+    const id = videoId();
+    if (!id || lockedBarVideoId === id) return;
+    clearTimeout(barTimer1);
+    clearTimeout(barTimer2);
+    barTimer1 = window.setTimeout(detectLetterboxBars, 450);
+    barTimer2 = window.setTimeout(detectLetterboxBars, 2000);
   };
+  onCleanup(() => {
+    clearTimeout(barTimer1);
+    clearTimeout(barTimer2);
+  });
 
   const handleError = () => {
     const id = videoId();
@@ -166,7 +232,8 @@ export function OfficialMvPlayer(props: {
       autoplay
       playsinline
       preload="auto"
-      class={`size-full object-cover ${props.class ?? ''}`}
+      class={`size-full object-cover transition-transform duration-500 ease-out ${props.class ?? ''}`}
+      style={{ transform: barScale() > 1 ? `scale(${barScale().toFixed(3)})` : undefined }}
       onLoadedMetadata={() => {
         const target = audio.currentTime || 0;
         if (target > 0.3) {

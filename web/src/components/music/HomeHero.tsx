@@ -6,6 +6,7 @@ import { playList, shuffleList } from '@/components/music/play';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { pageArtStore } from '@/lib/pageArt';
 import { cleanArtistDisplay } from '@/lib/artistCredits';
+import { prewarmArtworkColor } from '@/lib/artworkColor';
 import type { Track } from '@/lib/types';
 
 const SLIDES = 8;
@@ -46,12 +47,25 @@ export function HomeHero(props: { tracks: Track[] }) {
     onCleanup(() => window.clearTimeout(timer));
   });
 
-  // The page behind the hero takes the slide's colours.
+  // Prewarm every hero slide color up front so clicking slide thumbnails never drops to black.
+  createEffect(() => {
+    for (const slide of slides()) {
+      if (slide.thumb) prewarmArtworkColor(slide.thumb);
+    }
+  });
+
+  // The page behind the hero takes the active slide's colours without clearing between slide clicks.
   createEffect(() => {
     const thumb = current()?.thumb;
     if (!thumb) return;
     pageArtStore.set({ url: thumb, dim: 0.38 });
-    onCleanup(() => pageArtStore.set({ url: null }));
+  });
+
+  onCleanup(() => {
+    const currentThumbs = new Set(slides().map((s) => s.thumb).filter(Boolean));
+    if (pageArtStore.url && currentThumbs.has(pageArtStore.url)) {
+      pageArtStore.set({ url: null });
+    }
   });
 
   const artists = (t: Track) =>
@@ -95,7 +109,7 @@ export function HomeHero(props: { tracks: Track[] }) {
                     <PlayIcon size={20} fill="currentColor" /> Play
                   </button>
                   <button
-                    class="sq-pill inline-flex h-[58px] items-center gap-3 bg-black/45 px-8 type-[650_17px/22px] text-white border border-white/14 shadow-[0_10px_28px_-8px_rgba(0,0,0,0.6)] [backdrop-filter:blur(18px)_saturate(1.6)] transition-all duration-300 hover:bg-white/[0.14] hover:scale-[1.04] hover:border-white/25 active:scale-95"
+                    class="vy-chip-glass sq-pill inline-flex h-[58px] items-center gap-3 px-8 type-[650_17px/22px] text-white transition-all duration-300 hover:bg-white/[0.16] hover:scale-[1.04] active:scale-95"
                     onClick={() => shuffleList(slides())}
                   >
                     <ShuffleIcon size={19} /> Shuffle
@@ -103,7 +117,7 @@ export function HomeHero(props: { tracks: Track[] }) {
                   <Show when={track.albumId}>
                     <PrefetchLink
                       to={`/album/${encodeURIComponent(track.albumId!)}`}
-                      class="sq-pill inline-flex h-[58px] items-center bg-black/35 px-7 type-[600_16px/22px] text-white/92 border border-white/12 [backdrop-filter:blur(16px)_saturate(1.5)] transition-all duration-300 hover:bg-white/[0.12] hover:border-white/22"
+                      class="vy-chip-glass sq-pill inline-flex h-[58px] items-center px-7 type-[600_16px/22px] text-white/95 transition-all duration-300 hover:bg-white/[0.16] hover:scale-[1.03]"
                     >
                       View album
                     </PrefetchLink>
@@ -121,7 +135,7 @@ export function HomeHero(props: { tracks: Track[] }) {
                         aria-current={i() === index()}
                         onClick={() => setIndex(i())}
                       >
-                        <Artwork src={slide.thumb} track={slide} displayWidth={72} radius="0" class="size-full" />
+                        <Artwork src={slide.thumb} track={slide} displayWidth={72} radius="0" eager class="size-full" />
                       </button>
                     )}
                   </For>

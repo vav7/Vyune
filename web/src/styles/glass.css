@@ -1,6 +1,16 @@
 /*
  * VYUNE glass — the interaction layer.
  *
+ * Motion Map:
+ *   Icon press / release          120ms in / 380ms out  (ease-in / --spring-soft)
+ *   Hover disc bloom              250ms / 550ms         (--ease-glide / --spring-soft)
+ *   Menu open / close             300ms / 130ms         (--spring-firm / ease-in)
+ *   Toggle state (star/shuffle)   420ms                 (--spring-firm)
+ *   Play↔pause morph              280ms                 (cubic-bezier(0.32,0.72,0,1))
+ *   Panel / sheet slide           260–420ms             (cubic-bezier(0.32,0.72,0,1))
+ *   Ambient color melt            1400ms                (cubic-bezier(0.4,0,0.2,1))
+ *   Page enter                    340ms                 (--ease-glide)
+ *
  * One idea: glass that is lit. Every pane has a fixed light above and to the
  * left (a bright upper edge, a dim lower one), and the pointer carries a
  * second, softer light across anything marked `data-glint`. Controls move on
@@ -81,12 +91,12 @@ textarea:focus-visible {
   height: 38px;
   border-radius: 50%;
   color: var(--systemSecondary);
-  background: var(--glass-body);
-  backdrop-filter: blur(20px) saturate(1.7);
-  -webkit-backdrop-filter: blur(20px) saturate(1.7);
+  background: var(--vy-glass-thin);
+  backdrop-filter: blur(18px) saturate(var(--vy-glass-sat));
+  -webkit-backdrop-filter: blur(18px) saturate(var(--vy-glass-sat));
   box-shadow:
-    inset 0 1px 0 var(--lit-top),
-    inset 0 0 0 0.5px rgb(255 255 255 / 0.10),
+    inset 0 1px 0 var(--vy-glass-toplight),
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.12),
     0 8px 22px -8px rgb(0 0 0 / 0.6);
   transition:
     background-color 0.25s var(--ease-glide),
@@ -104,19 +114,33 @@ textarea:focus-visible {
   transition-duration: 0.12s, 0.12s, 0.5s, 0.12s;
 }
 
-/* Shuffle and repeat. When on, a vivid lit disc sits behind the glyph — Apple Liquid Glass toggle. */
+/* Shuffle and repeat. When on, a vivid lit disc blooms behind the glyph — Apple Liquid Glass toggle. */
 .fs-key {
+  position: relative;
   display: grid;
   place-items: center;
   width: 42px;
   height: 42px;
   border-radius: 50%;
   color: var(--systemTertiary);
+  isolation: isolate;
   transition:
     color 0.25s var(--ease-glide),
-    background-color 0.3s var(--ease-glide),
-    box-shadow 0.3s var(--ease-glide),
     scale 0.5s var(--spring-soft);
+}
+.fs-key::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: rgba(var(--keyColor-rgb), 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+  opacity: 0;
+  scale: 0.7;
+  transition: opacity 0.25s var(--ease-glide), scale 0.55s var(--spring-soft);
 }
 .fs-key:hover {
   color: var(--systemPrimary);
@@ -127,12 +151,10 @@ textarea:focus-visible {
 }
 .fs-key[aria-pressed='true'] {
   color: var(--systemPrimary);
-  background: rgba(255, 255, 255, 0.14);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    inset 0 0 0 0.5px rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(20px) saturate(1.6);
-  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+}
+.fs-key[aria-pressed='true']::before {
+  opacity: 1;
+  scale: 1;
 }
 
 /* Previous and next. Bare until touched; then a glass disc blooms behind them. */
@@ -179,13 +201,13 @@ textarea:focus-visible {
   height: 76px;
   border-radius: 50%;
   color: var(--systemPrimary);
-  background: rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(24px) saturate(1.8);
-  -webkit-backdrop-filter: blur(24px) saturate(1.8);
+  background: var(--vy-glass-thin);
+  backdrop-filter: blur(var(--vy-glass-blur)) saturate(var(--vy-glass-sat));
+  -webkit-backdrop-filter: blur(var(--vy-glass-blur)) saturate(var(--vy-glass-sat));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.20),
-    inset 0 0 0 0.75px rgba(255, 255, 255, 0.14),
-    0 18px 40px -12px rgba(0, 0, 0, 0.75);
+    inset 0 1px 0 var(--vy-glass-toplight),
+    inset 0 0 0 0.75px rgba(255, 255, 255, 0.22),
+    0 18px 40px -12px rgba(0, 0, 0, 0.65);
   transition: scale 0.6s var(--spring-firm), background-color 0.25s var(--ease-glide), box-shadow 0.3s ease;
 }
 .fs-puck:enabled:hover {
@@ -298,12 +320,11 @@ textarea:focus-visible {
 }
 .lockup-art:hover > .lockup-frame,
 .lockup-art:focus-within > .lockup-frame {
-  translate: 0 -3px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35), 0 28px 50px -16px rgba(0, 0, 0, 0.82);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35), 0 24px 44px -16px rgba(0, 0, 0, 0.78);
 }
 .lockup-art:hover .lockup-frame img,
 .lockup-art:focus-within .lockup-frame img {
-  scale: 1.05;
+  scale: 1.04;
 }
 .lockup-art:hover .lockup-scrim,
 .lockup-art:focus-within .lockup-scrim {
@@ -376,4 +397,328 @@ textarea:focus-visible {
 }
 @media (prefers-reduced-motion: reduce) {
   .mq[data-over] .mq-track { animation: none; }
+}
+
+/* ------------------------------------------------------------------ */
+/* Universal icon press physics & normalized Lucide icons             */
+/* ------------------------------------------------------------------ */
+.vy-icon { transition: scale 380ms var(--spring-soft), opacity 150ms ease; }
+button:enabled:active > .vy-icon, button:enabled:active > svg { scale: 0.82; }
+
+/* ------------------------------------------------------------------ */
+/* Menus & Draw-down boxes: exact VyuneHD pure vibrant Liquid Glass   */
+/* ------------------------------------------------------------------ */
+.vy-chip-glass {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.04) 55%, rgba(255, 255, 255, 0.09));
+  backdrop-filter: blur(22px) saturate(2);
+  -webkit-backdrop-filter: blur(22px) saturate(2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.16),
+    0 8px 22px -8px rgba(0, 0, 0, 0.55);
+}
+.vy-menu {
+  background:
+    radial-gradient(120px circle at var(--mx, 50%) var(--my, 30%), rgb(255 255 255 / var(--vy-glint-a, 0)), transparent 72%),
+    linear-gradient(145deg, rgba(255, 255, 255, 0.15), transparent 55%, rgba(255, 255, 255, 0.06)),
+    rgba(12, 11, 18, 0.28) !important;
+  backdrop-filter: blur(28px) saturate(2) brightness(1.1) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(2) brightness(1.1) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  border-radius: 19px !important;
+  box-shadow:
+    0 14px 38px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26) !important;
+}
+.vy-menu [role^='menuitem'] { transition: background-color 120ms ease; }
+.vy-menu [role^='menuitem']:active { opacity: 0.85; }
+
+/* VyuneHD clear specular Liquid Glass panels (zero muddy/chalky white haze) */
+.vy-glass-pane {
+  background:
+    linear-gradient(145deg, rgba(255, 255, 255, 0.14), transparent 55%, rgba(255, 255, 255, 0.05)),
+    rgba(14, 13, 20, 0.24);
+  backdrop-filter: blur(26px) saturate(1.95) brightness(1.06);
+  -webkit-backdrop-filter: blur(26px) saturate(1.95) brightness(1.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 14px 36px -10px rgba(0, 0, 0, 0.42);
+}
+
+.vy-suggestions {
+  background:
+    linear-gradient(145deg, rgba(255, 255, 255, 0.15), transparent 55%, rgba(255, 255, 255, 0.05)),
+    rgba(10, 9, 16, 0.54);
+  backdrop-filter: blur(32px) saturate(2.05) brightness(1.08);
+  -webkit-backdrop-filter: blur(32px) saturate(2.05) brightness(1.08);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    0 20px 52px -12px rgba(0, 0, 0, 0.62);
+  border-radius: 19px;
+  scrollbar-width: none;
+  animation: vy-suggest-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.vy-suggestions::-webkit-scrollbar { display: none; }
+
+@keyframes vy-suggest-in {
+  from { opacity: 0; transform: translate3d(0, -6px, 0); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes vy-result-drop {
+  from { opacity: 0; transform: translate3d(0, -8px, 0); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+[data-search-drop] {
+  animation: vy-result-drop 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 35ms);
+}
+@media (prefers-reduced-motion: reduce) {
+  .vy-suggestions, [data-search-drop] { animation: none !important; }
+}
+
+/* ------------------------------------------------------------------ */
+/* Scrubber: compositor-only scaleY track + spring thumb              */
+/* ------------------------------------------------------------------ */
+.vy-scrub-track { transform: scaleY(0.6); transition: transform 260ms var(--spring-soft), background-color 200ms ease; }
+.group\/hit:hover .vy-scrub-track,
+.group\/scrub[data-dragging] .vy-scrub-track { transform: scaleY(1); }
+.vy-scrub-thumb {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--progress, 0) * 100%);
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
+  translate: -50% -50%;
+  scale: 0;
+  pointer-events: none;
+  transition: scale 320ms var(--spring-firm);
+}
+.group\/hit:hover .vy-scrub-thumb { scale: 1; }
+.group\/scrub[data-dragging] .vy-scrub-thumb { scale: 1.35; }
+
+/* ------------------------------------------------------------------ */
+/* .vy-glass — the one material. Tiers via --vy-glass-body.          */
+/* ------------------------------------------------------------------ */
+@layer components {
+  .vy-glass {
+    position: relative;
+    isolation: isolate;
+  }
+}
+.vy-glass {
+  --vy-glass-body: var(--vy-glass-regular);
+  border-radius: var(--vy-glass-radius, 16px);
+}
+.vy-glass::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 90% at 18% 0%, rgba(255, 255, 255, 0.10) 0%, transparent 46%),
+    color-mix(in srgb, var(--vy-glass-tint) var(--vy-glass-tint-amount), var(--vy-glass-body));
+  backdrop-filter: blur(var(--vy-glass-blur)) saturate(var(--vy-glass-sat));
+  -webkit-backdrop-filter: blur(var(--vy-glass-blur)) saturate(var(--vy-glass-sat));
+  box-shadow:
+    var(--vy-glass-shadow),
+    inset 0 1px 0 var(--vy-glass-toplight),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+}
+.vy-glass[data-glint]::before {
+  background:
+    radial-gradient(120px circle at var(--mx, 50%) var(--my, 30%), rgb(255 255 255 / var(--vy-glint-a, 0)), transparent 72%),
+    radial-gradient(120% 90% at 18% 0%, rgba(255, 255, 255, 0.10) 0%, transparent 46%),
+    color-mix(in srgb, var(--vy-glass-tint) var(--vy-glass-tint-amount), var(--vy-glass-body));
+  transition: --vy-glint-a 0.35s var(--ease-glide);
+}
+@media (hover: hover) {
+  .vy-glass[data-glint]:hover::before {
+    --vy-glint-a: 0.2;
+  }
+}
+/* Prevent [data-glint]::after from overriding .vy-glass::after rim. */
+.vy-glass[data-glint]::after {
+  opacity: 1;
+  background:
+    linear-gradient(to right,  transparent, var(--vy-glass-rim-light) 18%, var(--vy-glass-rim-light) 82%, transparent),
+    linear-gradient(to bottom, transparent, var(--vy-glass-rim-dark)  20%, var(--vy-glass-rim-dark)  80%, transparent);
+}
+/* The fading 1px rim — our glass-pill trick, generalized. */
+.vy-glass::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  pointer-events: none;
+  padding: 1px;
+  background:
+    linear-gradient(to right,  transparent, var(--vy-glass-rim-light) 18%, var(--vy-glass-rim-light) 82%, transparent),
+    linear-gradient(to bottom, transparent, var(--vy-glass-rim-dark)  20%, var(--vy-glass-rim-dark)  80%, transparent);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.vy-glass--thin  { --vy-glass-body: var(--vy-glass-thin);  --vy-glass-blur: 22px; }
+.vy-glass--thick { --vy-glass-body: var(--vy-glass-thick); --vy-glass-blur: 32px; }
+
+@media (prefers-reduced-transparency: reduce) {
+  .vy-glass::before,
+  .fs-chip,
+  .fs-puck,
+  .fs-key[aria-pressed='true'] {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: var(--surface-2) !important;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Signature icon micro-states & morphs                               */
+/* ------------------------------------------------------------------ */
+
+/* Play ↔ Pause path morph */
+@supports (d: path('M0 0 L1 1')) {
+  .pp-morph .pp-l { d: path('M7 4.5 L12 7.63 L12 16.38 L7 19.5 Z'); }
+  .pp-morph .pp-r { d: path('M12 7.63 L19 12 L19 12 L12 16.38 Z'); }
+  .pp-morph[data-playing] .pp-l { d: path('M7 5 L10.5 5 L10.5 19 L7 19 Z'); }
+  .pp-morph[data-playing] .pp-r { d: path('M13.5 5 L17 5 L17 19 L13.5 19 Z'); }
+  .pp-morph path { transition: d 280ms cubic-bezier(0.32, 0.72, 0, 1); }
+}
+
+/* Favorite star spring fill + burst ring */
+.vy-star { position: relative; display: inline-grid; place-items: center; }
+.vy-star > svg { grid-area: 1 / 1; transition: scale 420ms var(--spring-firm), opacity 180ms ease; }
+.vy-star .vy-star-fill { opacity: 0; scale: 0.4; color: var(--keyColor); }
+.vy-star[data-liked] .vy-star-fill { opacity: 1; scale: 1; }
+.vy-star[data-liked] .vy-star-outline { opacity: 0; scale: 0.4; }
+.vy-star[data-burst]::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 2px solid var(--keyColor);
+  pointer-events: none;
+  animation: vy-star-ring 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes vy-star-ring {
+  from { opacity: 0.9; scale: 0.4; }
+  to   { opacity: 0;   scale: 1.5; }
+}
+
+/* Toggle disc bloom for pill shuffle/repeat */
+.vy-toggle { position: relative; isolation: isolate; }
+.vy-toggle::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: rgba(var(--keyColor-rgb), 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  opacity: 0;
+  scale: 0.7;
+  transition: opacity 220ms var(--ease-glide), scale 480ms var(--spring-soft);
+}
+.vy-toggle[aria-pressed='true']::before {
+  opacity: 1;
+  scale: 1;
+}
+
+/* Repeat-1 badge pop-in */
+@keyframes vy-repeat-pop {
+  from { opacity: 0; scale: 0.4; }
+  to   { opacity: 1; scale: 1; }
+}
+.vy-repeat-one { animation: vy-repeat-pop 300ms var(--spring-firm) both; }
+
+/* Volume waves staggered response */
+.vol-wave {
+  transform-box: fill-box;
+  transform-origin: left center;
+  transition: opacity 160ms ease, scale 300ms var(--spring-soft);
+}
+.vol-wave--1 { transition-delay: 0ms; }
+.vol-wave--2 { transition-delay: 40ms; }
+.vol-wave--3 { transition-delay: 80ms; }
+.vol-wave[data-off] { scale: 0.85; }
+
+/* Ellipsis 3-dot ripple on menu open */
+@keyframes vy-dot-ripple {
+  0%, 100% { transform: translateY(0); }
+  45%      { transform: translateY(-1.8px); }
+}
+.vy-more { position: relative; isolation: isolate; }
+.vy-more[aria-expanded='true'] {
+  background: var(--vy-glass-thin);
+  box-shadow: inset 0 1px 0 var(--vy-glass-toplight);
+}
+.vy-more[aria-expanded='true'] svg circle:nth-of-type(1) { animation: vy-dot-ripple 380ms var(--ease-glide) 0ms 1; }
+.vy-more[aria-expanded='true'] svg circle:nth-of-type(2) { animation: vy-dot-ripple 380ms var(--ease-glide) 60ms 1; }
+.vy-more[aria-expanded='true'] svg circle:nth-of-type(3) { animation: vy-dot-ripple 380ms var(--ease-glide) 120ms 1; }
+
+/* Lyrics active crossfade + slight rise */
+@keyframes vy-lyrics-pop {
+  from { opacity: 0.35; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.vy-lyrics-active { animation: vy-lyrics-pop 240ms var(--ease-glide) both; }
+
+/* Sidebar sliding nav indicator */
+.vy-nav-group { position: relative; }
+.vy-nav-indicator {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.11);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  pointer-events: none;
+  transition: transform 320ms var(--ease-glide), height 220ms var(--ease-glide), opacity 180ms ease;
+}
+
+/* Shared-element poster View Transition */
+::view-transition-old(vy-poster),
+::view-transition-new(vy-poster) {
+  animation-duration: 420ms;
+  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* ------------------------------------------------------------------ */
+/* Centralized reduced-motion overrides                               */
+/* ------------------------------------------------------------------ */
+@media (prefers-reduced-motion: reduce) {
+  .vy-menu > *,
+  .vy-star[data-burst]::after,
+  .vy-repeat-one,
+  .vy-lyrics-active,
+  .vy-more[aria-expanded='true'] svg circle {
+    animation: none !important;
+  }
+  .vy-icon,
+  .vy-menu [role^='menuitem'],
+  .vy-scrub-track,
+  .vy-scrub-thumb,
+  .pp-morph path,
+  .vy-star > svg,
+  .vy-toggle::before,
+  .fs-key::before,
+  .vol-wave,
+  .vy-nav-indicator {
+    transition-duration: 0.01ms !important;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
 }

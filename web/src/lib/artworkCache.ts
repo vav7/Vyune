@@ -33,12 +33,30 @@ try {
   }
 } catch {}
 
-function persistStorage(): void {
+let persistTimer: number | null = null;
+
+function flushStorage(): void {
+  persistTimer = null;
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
     const entries = [...MEM_CACHE.entries()].slice(-MAX_STORAGE_ENTRIES);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)));
   } catch {}
+}
+
+function persistStorage(): void {
+  if (typeof window === 'undefined') return;
+  if (persistTimer !== null) return;
+  persistTimer = window.setTimeout(flushStorage, 1000);
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => {
+    if (persistTimer !== null) {
+      window.clearTimeout(persistTimer);
+      flushStorage();
+    }
+  });
 }
 
 /** Check synchronous memory cache for verified studio artwork */
@@ -47,7 +65,7 @@ export function getCachedArtwork(track: Pick<Track, 'id' | 'title' | 'artists' |
   return MEM_CACHE.get(key) || null;
 }
 
-/** Preload image into browser memory cache for zero-latency frame-1 paints */
+/** Preload image into browser memory cache on explicit demand */
 export function preloadImage(url: string): void {
   if (!url || typeof window === 'undefined') return;
   const img = new Image();
@@ -56,12 +74,12 @@ export function preloadImage(url: string): void {
   img.src = url;
 }
 
-/** Save verified high-res studio artwork into client cache and pre-decode */
+/** Save verified high-res studio artwork into client cache without firing network storms */
 export function setCachedArtwork(track: Pick<Track, 'id' | 'title' | 'artists' | 'album'>, url: string): void {
   if (!url) return;
   const key = cacheKey(track);
+  if (MEM_CACHE.get(key) === url) return;
   MEM_CACHE.set(key, url);
-  preloadImage(url);
   persistStorage();
 }
 

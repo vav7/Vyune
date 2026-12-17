@@ -1,6 +1,7 @@
 import { Shuffle } from 'lucide-solid';
 import { createSignal, For, Show, type JSX } from 'solid-js';
 import { PrefetchLink } from '@/components/PrefetchLink';
+import { Icon } from '@/components/icons/Icon';
 import { PlayIcon } from '@/components/icons/Transport';
 import { Artwork } from './Artwork';
 import { ExplicitBadge } from './ExplicitBadge';
@@ -87,18 +88,28 @@ export function DetailHeader(props: DetailHeaderProps) {
         <div class="mt-1 type-callout-emphasized text-secondary">{[props.subtitle, props.meta].filter(Boolean).join(' · ')}</div>
       </div>
       <Show when={props.description}>
-        <div class="mt-[38px] flex max-w-[440px] items-end type-body-tall text-secondary [grid-area:description] max-md:mt-5">
-          <p class={expanded() ? 'min-w-0' : 'min-w-0 line-clamp-3'}>{props.description}</p>
-          <Show when={!expanded() && (props.description?.length ?? 0) > 180}>
-            <button class="shrink-0 ps-[5px] type-subhead-emphasized text-primary" onClick={() => setExpanded(true)}>
-              MORE
-            </button>
-          </Show>
-        </div>
+        {(() => {
+          const clean = (props.description || '')
+            .replace(/(?:\r?\n|\s)*(?:Description\s+provided\s+by|From)\s+Wikipedia(?:,\s*the\s+free\s+encyclopedia)?\.?(?:\s*\([^)]*\))?\s*$/i, '')
+            .replace(/(?:\r?\n|\s)*Wikipedia\.?\s*$/i, '')
+            .trim();
+          return (
+            <Show when={clean}>
+              <div class="mt-[38px] flex max-w-[440px] items-end type-body-tall text-secondary [grid-area:description] max-md:mt-5">
+                <p class={expanded() ? 'min-w-0' : 'min-w-0 line-clamp-3'}>{clean}</p>
+                <Show when={!expanded() && clean.length > 180}>
+                  <button class="shrink-0 ps-[5px] type-subhead-emphasized text-primary" onClick={() => setExpanded(true)}>
+                    MORE
+                  </button>
+                </Show>
+              </div>
+            </Show>
+          );
+        })()}
       </Show>
       <div class="mt-3.5 flex items-center gap-3.5 self-end [grid-area:actions] max-md:justify-center">
         <button class={detailButton.circle} aria-label="Shuffle" onClick={() => props.onShuffle()} disabled={!props.canPlay}>
-          <Shuffle size={18} strokeWidth={2.2} />
+          <Icon of={Shuffle} size={18} />
         </button>
         <button class={detailButton.pill} onClick={() => props.onPlay()} disabled={!props.canPlay}>
           <PlayIcon size={18} />

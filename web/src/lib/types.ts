@@ -24,6 +24,8 @@ export interface Track {
   isUpload?: boolean;
   /** A music-video result from search (not a catalogue song). */
   isVideo?: boolean;
+  /** Play the original video's own audio directly (Artist MV / Live) and stop when done. */
+  originalVideoSound?: boolean;
 }
 
 export interface Card {
@@ -41,6 +43,7 @@ export interface Playlist {
   title: string;
   subtitle?: string | null;
   thumb?: string | null;
+  description?: string | null;
   tracks: Track[];
   /** The server has only sent page one of a long list; the rest follows. */
   partial?: boolean;
@@ -56,6 +59,19 @@ export interface DiscoItem extends Card {
   type?: string | null;
 }
 
+export interface ArtistVideoItem {
+  id: string;
+  title: string;
+  subtitle?: string | null;
+  thumb?: string | null;
+  kind?: 'mv' | 'live';
+}
+
+export interface ArtistLinkItem {
+  title: string;
+  url: string;
+}
+
 export interface ArtistPage {
   id: string;
   name: string;
@@ -65,9 +81,13 @@ export interface ArtistPage {
   thumb?: string | null;
   radioId?: string | null;
   topSongs: Track[];
+  videos?: ArtistVideoItem[];
+  liveVideos?: ArtistVideoItem[];
   sections: { title: string; items: Card[] }[];
   similar: Card[];
   discography?: DiscoItem[];
+  links?: ArtistLinkItem[];
+  aboutMeta?: { views?: string | null; country?: string | null; joined?: string | null } | null;
 }
 
 export interface AlbumPage {

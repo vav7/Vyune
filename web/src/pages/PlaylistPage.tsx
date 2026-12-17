@@ -74,6 +74,7 @@ export default function PlaylistPage() {
             title={title()}
             subtitle="Playlist"
             meta={meta()}
+            description={query.data?.description}
             thumbnail={thumb()}
             canPlay={tracks().length > 0}
             onPlay={() => playList(tracks(), 0, { type: 'playlist', title: title() })}

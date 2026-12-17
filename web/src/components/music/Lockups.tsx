@@ -70,15 +70,19 @@ function PlayPlatter(props: { item: MusicItem; onPlay?: () => void }) {
  * exactly the picture's size: the picture zooms inside the frame instead of
  * the frame scaling, and there is no colour wash, only a neutral dim.
  */
-function LockupArtwork(props: { item: MusicItem; width: number; aspect: number }) {
+function LockupArtwork(props: { item: MusicItem; width: number; aspect: number; onPlay?: () => void; hideMenu?: boolean }) {
   const item = () => props.item;
-  const href = () => (isPlayable(item()) ? null : hrefFor(item().kind, item().id));
+  const href = () => (props.onPlay || isPlayable(item()) ? null : hrefFor(item().kind, item().id));
+  const triggerPlay = () => {
+    if (props.onPlay) props.onPlay();
+    else if (item().track) playTrack(item().track!);
+  };
   return (
     <div class="lockup-art group/art relative rounded-artwork-md" onPointerEnter={() => prewarmArtworkColor(item().thumbnail)}>
       <div class="lockup-frame">
         <Artwork
           src={item().thumbnail}
-          track={item().track}
+          track={props.onPlay ? undefined : item().track}
           displayWidth={props.width}
           aspect={props.aspect}
           radius="var(--radius-artwork-medium)"
@@ -92,29 +96,31 @@ function LockupArtwork(props: { item: MusicItem; width: number; aspect: number }
           />
         </Show>
         <Show when={!href()}>
-          <button class={overlayLink} aria-label={`Play ${item().title}`} onClick={() => item().track && playTrack(item().track)} />
+          <button class={overlayLink} aria-label={`Play ${item().title}`} onClick={triggerPlay} />
         </Show>
         <div class="lockup-scrim" aria-hidden="true" />
-        <Show when={isPlayable(item())}>
-          <PlayPlatter item={item()} />
+        <Show when={isPlayable(item()) || !!props.onPlay}>
+          <PlayPlatter item={item()} onPlay={props.onPlay} />
         </Show>
       </div>
       {/* The card's own ⋯ menu, over the frame's top-right corner. */}
-      <CardMenu
-        item={item()}
-        class="absolute end-2 top-2 z-3 grid size-7 place-items-center rounded-full bg-black/55 text-white/90 backdrop-blur-[16px] border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.4),0_6px_16px_rgba(0,0,0,0.5)] opacity-0 transition-all duration-200 ease-out hover:bg-black/75 hover:scale-105 hover:text-white group-hover/art:opacity-100 focus-visible:opacity-100 data-open:opacity-100"
-      />
+      <Show when={!props.onPlay && !props.hideMenu}>
+        <CardMenu
+          item={item()}
+          class="absolute end-2 top-2 z-3 grid size-7 place-items-center rounded-full bg-black/55 text-white/90 backdrop-blur-[16px] border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.4),0_6px_16px_rgba(0,0,0,0.5)] opacity-0 transition-all duration-200 ease-out hover:bg-black/75 hover:scale-105 hover:text-white group-hover/art:opacity-100 focus-visible:opacity-100 data-open:opacity-100"
+        />
+      </Show>
     </div>
   );
 }
 
 /** Square lockup (report §2): artwork, hover scrim with play platter, title and subtitle. */
-export function SquareLockup(props: { item: MusicItem; width?: number }) {
+export function SquareLockup(props: { item: MusicItem; width?: number; hideMenu?: boolean }) {
   const item = () => props.item;
   const href = () => (isPlayable(item()) ? null : hrefFor(item().kind, item().id));
   return (
     <div class={lockup}>
-      <LockupArtwork item={item()} width={props.width ?? 300} aspect={1} />
+      <LockupArtwork item={item()} width={props.width ?? 300} aspect={1} hideMenu={props.hideMenu} />
       <div class={caption}>
         <div class={title}>
           <Show when={href()} fallback={<span>{item().title}</span>}>
@@ -139,14 +145,18 @@ export function SquareLockup(props: { item: MusicItem; width?: number }) {
 }
 
 /** 16:9 video lockup (report §2, type C). */
-export function VideoLockup(props: { item: MusicItem; width?: number }) {
+export function VideoLockup(props: { item: MusicItem; width?: number; onPlay?: () => void }) {
   const item = () => props.item;
   return (
     <div class={lockup}>
-      <LockupArtwork item={item()} width={props.width ?? 300} aspect={16 / 9} />
+      <LockupArtwork item={item()} width={props.width ?? 300} aspect={16 / 9} onPlay={props.onPlay} />
       <div class={caption}>
         <div class={title}>
-          <span>{item().title}</span>
+          <Show when={props.onPlay} fallback={<span>{item().title}</span>}>
+            <button type="button" class="truncate text-left hover:underline" onClick={() => props.onPlay?.()}>
+              {item().title}
+            </button>
+          </Show>
           <Show when={item().explicit}>
             <ExplicitBadge />
           </Show>

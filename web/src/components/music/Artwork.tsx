@@ -71,6 +71,10 @@ export function Artwork(props: ArtworkProps) {
     const addWithProxy = (url?: string | null) => {
       if (!url) return;
       add(url);
+      // If vi_webp is tried by sizedArtwork and fails, keep direct jpg fallback before hitting proxy.
+      if (/\/vi\/([^/]+)\//i.test(url)) {
+        add(url.replace(/(?:mqdefault|default|sddefault)\.(jpg|webp)/i, 'hqdefault.jpg'));
+      }
       if (/^https?:\/\//i.test(url)) {
         add(`/api/img?url=${encodeURIComponent(url)}`);
       }
@@ -122,6 +126,8 @@ export function Artwork(props: ArtworkProps) {
     const value = url();
     if (!value) return null;
     if (value.startsWith('/api/img?')) return value;
+    // Do not upgrade explicit non-webp jpg fallback generated after attempt 0 back to webp.
+    if (attempt() > 0 && /\.jpg$/i.test(value) && isVideoThumbnail(value)) return value;
     return sizedArtwork(value, props.displayWidth, props.aspect ?? 1);
   };
 

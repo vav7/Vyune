@@ -54,7 +54,15 @@ export function VolumeIcon(props: IconProps & { level: number }) {
     <svg width={size()} height={size()} viewBox="0 0 64 64" fill="currentColor" aria-hidden="true" class={props.class} style={props.style}>
       <path transform="translate(2,11.149)" d={SPEAKER} />
       <For each={WAVES}>
-        {(d, i) => <path transform="translate(2,11.149)" d={d} opacity={i() < shown() ? 1 : 0.25} />}
+        {(d, i) => (
+          <path
+            transform="translate(2,11.149)"
+            d={d}
+            class={`vol-wave vol-wave--${i() + 1}`}
+            data-off={i() >= shown() ? '' : undefined}
+            opacity={i() < shown() ? 1 : 0.25}
+          />
+        )}
       </For>
     </svg>
   );

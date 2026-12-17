@@ -1,5 +1,6 @@
 import { ArrowRight } from 'lucide-solid';
 import { For } from 'solid-js';
+import { Icon } from '@/components/icons/Icon';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { hashStr } from '@/lib/format';
 import type { GenreCategory } from '@/lib/types';
@@ -81,7 +82,7 @@ function CategoryTile(props: { category: GenreCategory }) {
         <span class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent transition-opacity duration-200 group-hover:from-black/65" />
         <span class="relative z-[1] max-w-[85%] type-title-2-emphasized tracking-[-.02em] drop-shadow-[0_2px_8px_#0009]">{cat().label}</span>
         <span class="absolute right-3.5 bottom-3.5 z-[1] grid size-8 translate-y-1 place-items-center rounded-full border border-white/30 bg-white/20 backdrop-blur-md shadow-[0_4px_12px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.5)] text-white opacity-0 transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100" aria-hidden="true">
-          <ArrowRight size={15} />
+          <Icon of={ArrowRight} size={16} />
         </span>
       </PrefetchLink>
     </li>
@@ -114,7 +115,7 @@ export function CategoryTiles(props: {
               </div>
               {props.compact && (
                 <PrefetchLink to="/browse" class="mb-0.5 inline-flex items-center gap-1 type-callout-emphasized text-secondary transition-colors hover:text-primary">
-                  Explore all <ArrowRight size={14} />
+                  Explore all <Icon of={ArrowRight} size={14} />
                 </PrefetchLink>
               )}
             </div>

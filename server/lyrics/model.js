@@ -78,11 +78,11 @@ export const REPUTATION = {
   netease: 32,
   kugou: 30,
   lrclib: 28,
-  yt: 26,
   'betterlyrics-ttml': 22,
   'betterlyrics-qq': 20,
   unison: 10,
   'betterlyrics-kugou': 4,
+  yt: 0,
 };
 
 /** Providers are identified by a lowercase id; sheets carry a human label. This is the id. */

@@ -926,6 +926,17 @@ export async function artistArt(name) {
   return p;
 }
 
+function appleArtThumb(url, size = 544) {
+  if (!url || typeof url !== 'string') return null;
+  return url
+    .replace('{w}x{h}', `${size}x${size}`)
+    .replace('{w}', String(size))
+    .replace('{h}', String(size))
+    .replace('{c}', 'bb')
+    .replace('{f}', 'webp')
+    .replace(/\.jpe?g$/i, '.webp');
+}
+
 export async function appleCuratedPlaylists() {
   const token = await appleCatalogToken();
   if (!token) return [];
@@ -938,7 +949,7 @@ export async function appleCuratedPlaylists() {
     return rawList
       .map((p) => {
         const art = p.attributes?.artwork?.url;
-        const thumb = art ? art.replace('{w}x{h}', '600x600') : null;
+        const thumb = appleArtThumb(art, 544);
         return {
           id: p.id,
           title: p.attributes?.name || 'Apple Playlist',
@@ -968,7 +979,7 @@ export async function appleChartSongs(limit = 20) {
       .map((s, idx) => {
         const attr = s.attributes || {};
         const art = attr.artwork?.url;
-        const thumb = art ? art.replace('{w}x{h}', '800x800') : null;
+        const thumb = appleArtThumb(art, 544);
         return {
           id: `apple:${s.id || idx}`,
           title: attr.name || '',
@@ -1000,7 +1011,7 @@ export async function appleNewAlbums(limit = 16) {
       .map((a) => {
         const attr = a.attributes || {};
         const art = attr.artwork?.url;
-        const thumb = art ? art.replace('{w}x{h}', '600x600') : null;
+        const thumb = appleArtThumb(art, 544);
         return {
           id: `apple_al:${a.id}`,
           title: attr.name || '',
@@ -1031,7 +1042,7 @@ export async function appleAlbumPage(rawId) {
     if (!al) return null;
     const attr = al.attributes || {};
     const art = attr.artwork?.url;
-    const thumb = art ? art.replace('{w}x{h}', '600x600') : null;
+    const thumb = appleArtThumb(art, 600);
     const rawTracks = al.relationships?.tracks?.data || [];
     const tracks = rawTracks
       .map((t, idx) => {
@@ -1044,18 +1055,21 @@ export async function appleAlbumPage(rawId) {
           album: attr.name || '',
           albumId: `apple_al:${id}`,
           duration: Math.round((ta.durationInMillis || 0) / 1000),
-          thumb: tart ? tart.replace('{w}x{h}', '600x600') : thumb,
+          thumb: tart ? appleArtThumb(tart, 544) : thumb,
           explicit: ta.contentRating === 'explicit',
           source: 'apple',
         };
       })
       .filter((t) => t.title);
+    const rawNote = attr.editorialNotes?.standard || attr.editorialNotes?.short || null;
+    const description = rawNote ? String(rawNote).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : null;
     return {
       id: `apple_al:${id}`,
       title: attr.name || 'Album',
       subtitle: attr.recordLabel || 'Apple Music',
       year: attr.releaseDate ? String(attr.releaseDate).slice(0, 4) : null,
       thumb,
+      description,
       artists: attr.artistName ? [{ name: attr.artistName }] : [],
       description: attr.editorialNotes?.short || attr.editorialNotes?.standard || null,
       tracks,

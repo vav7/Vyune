@@ -1,7 +1,7 @@
-import { For, Show } from 'solid-js';
+import { createEffect, For, on, Show } from 'solid-js';
 import { Maximize2 } from 'lucide-solid';
-import { AppleMotionArtwork } from '@/components/music/AppleMotionArtwork';
-import { artModeStore } from '@/store/artMode';
+import { Icon } from '@/components/icons/Icon';
+import { openPlayerWithMorph } from '@/lib/posterMorph';
 import { LogoMark } from '@/components/LogoMark';
 import { ExplicitBadge } from '@/components/music/ExplicitBadge';
 import { albumHref, artistLink } from '@/components/music/links';
@@ -9,7 +9,7 @@ import { PrefetchLink } from '@/components/PrefetchLink';
 import { SongTitle } from '@/components/music/SongTitle';
 import { cleanArtistDisplay, creditSegments } from '@/lib/artistCredits';
 import { sizedArtwork } from '@/lib/artwork';
-import { playerStore, thumbCandidates } from '@/store/player';
+import { getTrackDirection, playerStore, thumbCandidates } from '@/store/player';
 import { useScrubber } from './useScrubber';
 
 // The title and each artist: plain until hovered, then underlined on their own.
@@ -49,6 +49,31 @@ const titleClass = 'min-w-0 max-w-full self-start truncate type-body-emphasized'
 
 /** The now-playing tile inside the pill (report §1, "LCD"). */
 export function Lcd() {
+  let lcdRowRef: HTMLDivElement | undefined;
+  const springSoft = () => {
+    const s = getComputedStyle(document.documentElement).getPropertyValue('--spring-soft').trim();
+    return s.startsWith('linear(') ? s : 'cubic-bezier(0.22, 1, 0.36, 1)';
+  };
+
+  createEffect(
+    on(
+      () => playerStore.current?.id,
+      () => {
+        const dir = getTrackDirection();
+        if (!dir || !lcdRowRef?.isConnected) return;
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        lcdRowRef.animate(
+          [
+            { opacity: 0.25, transform: `translate3d(${18 * dir}px, 0, 0)` },
+            { opacity: 1, transform: 'none' },
+          ],
+          { duration: 300, easing: springSoft(), fill: 'both' },
+        );
+      },
+      { defer: true },
+    ),
+  );
+
   return (
     <Show
       when={playerStore.current}
@@ -62,12 +87,12 @@ export function Lcd() {
       {(current) => {
         const thumb = thumbCandidates(current)[0] ?? null;
         return (
-          <div class="group/lcd relative grid h-full grid-cols-[34px_minmax(0,1fr)] items-center gap-x-2 pb-1.5">
+          <div ref={lcdRowRef} class="group/lcd relative grid h-full grid-cols-[34px_minmax(0,1fr)] items-center gap-x-2 pb-1.5">
             {/* As Apple's: the artwork opens the full-screen player, with an expand glyph on hover. */}
             <button
               class="group/art relative block size-[36px] overflow-hidden rounded-[8px] bg-joe p-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_4px_12px_rgba(0,0,0,0.45)] transition-[filter,opacity,transform] duration-200 hover:scale-105 active:scale-95"
               aria-label="Open full screen player"
-              onClick={() => playerStore.setFullscreen(true)}
+              onClick={(e) => openPlayerWithMorph(e.currentTarget)}
             >
               <Show when={thumb}>
                 {(src) => (
@@ -87,15 +112,12 @@ export function Lcd() {
                   />
                 )}
               </Show>
-              <Show when={artModeStore.mode !== 'art'}>
-                <AppleMotionArtwork track={current} mode={artModeStore.mode} />
-              </Show>
               {/* Hovering anywhere on the player pill dims the artwork and shows the expand glyph. */}
               <span
                 class="absolute inset-0 z-20 grid place-items-center bg-[rgb(0_0_0/0.45)] backdrop-blur-[2px] text-white opacity-0 transition-opacity duration-200 group-hover/pill:opacity-100 group-focus-visible/art:opacity-100"
                 aria-hidden="true"
               >
-                <Maximize2 size={14} strokeWidth={2.25} />
+                <Icon of={Maximize2} size={14} />
               </span>
             </button>
             {/* Over the seek line, the names soften into the background so the times can sit over them. */}
@@ -144,7 +166,7 @@ function Progress() {
       <span ref={setElapsedRef} class={`${time} left-0`} />
       <span ref={setRemainingRef} class={`${time} right-0`} />
       <div
-        class="absolute inset-x-0 bottom-1.5 h-1 overflow-hidden rounded-[2px] bg-white/15 backdrop-blur-sm transition-[height,bottom,background-color] duration-150 ease-out group-hover/scrub:bottom-2 group-hover/scrub:h-1.5 group-data-dragging/scrub:bottom-2 group-data-dragging/scrub:h-1.5"
+        class="absolute inset-x-0 bottom-1.5 h-1.5 origin-bottom scale-y-[0.667] overflow-hidden rounded-[2px] bg-white/15 backdrop-blur-sm transition-[transform,background-color] duration-200 ease-out group-hover/scrub:scale-y-100 group-data-dragging/scrub:scale-y-100"
         aria-hidden="true"
       >
         <div

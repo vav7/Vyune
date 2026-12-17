@@ -1,5 +1,6 @@
 import { For, Show, createSignal } from 'solid-js';
 import { Infinity as InfinityIcon, MoreHorizontal, X } from 'lucide-solid';
+import { Icon } from '@/components/icons/Icon';
 import { Menu, MenuHeader, MenuItem, MenuSeparator } from '@/components/Menu';
 import { Artwork } from '@/components/music/Artwork';
 import { formatDuration } from '@/components/music/links';
@@ -59,7 +60,7 @@ function Row(props: {
           aria-label={`Remove ${props.track.title}`}
           onClick={() => playerStore.removeFromQueue(props.at)}
         >
-          <X size={12} strokeWidth={3} />
+          <Icon of={X} size={14} class="scale-75" />
         </button>
       </div>
       <button
@@ -81,15 +82,14 @@ function Row(props: {
           data-open={anchor() !== null || undefined}
           onClick={(e) => setAnchor(anchor() ? null : e.currentTarget)}
         >
-          <MoreHorizontal size={16} />
+          <Icon of={MoreHorizontal} size={16} />
         </button>
       </div>
       <Show when={anchor()}>
         <Menu anchor={anchor()!} onClose={close} label={props.track.title}>
-          <MenuItem onSelect={() => (close(), playerStore.jump(props.at))}>Play Now</MenuItem>
+          <MenuItem onSelect={() => playerStore.jump(props.at)}>Play Now</MenuItem>
           <MenuItem
             onSelect={() => {
-              close();
               playerStore.removeFromQueue(props.at);
               playerStore.enqueueNext(props.track);
             }}
@@ -97,7 +97,7 @@ function Row(props: {
             Play Next
           </MenuItem>
           <MenuSeparator />
-          <MenuItem destructive onSelect={() => (close(), playerStore.removeFromQueue(props.at))}>
+          <MenuItem destructive onSelect={() => playerStore.removeFromQueue(props.at)}>
             Remove from Up Next
           </MenuItem>
         </Menu>
@@ -159,10 +159,10 @@ export function UpNext(props: { embedded?: boolean }) {
           aria-pressed={playerStore.autoDj}
           onClick={() => playerStore.setAutoDj(!playerStore.autoDj)}
         >
-          <InfinityIcon size={16} strokeWidth={2.4} />
+          <Icon of={InfinityIcon} size={16} />
         </button>
         <button class={square} aria-label="Playback options" aria-haspopup="menu" onClick={(e) => setAnchor(e.currentTarget)}>
-          <MoreHorizontal size={16} />
+          <Icon of={MoreHorizontal} size={16} />
         </button>
         <Show when={anchor()}>
           <Menu anchor={anchor()!} onClose={close} label="Playback options">
@@ -171,13 +171,13 @@ export function UpNext(props: { embedded?: boolean }) {
               {(minutes) => (
                 <MenuItem
                   checked={sleepMinutes() != null && Math.abs(sleepMinutes()! - minutes) <= 1}
-                  onSelect={() => (close(), playerStore.setSleepTimer(minutes))}
+                  onSelect={() => playerStore.setSleepTimer(minutes)}
                 >
                   {minutes} minutes
                 </MenuItem>
               )}
             </For>
-            <MenuItem checked={playerStore.sleepUntil === null} onSelect={() => (close(), playerStore.setSleepTimer(null))}>
+            <MenuItem checked={playerStore.sleepUntil === null} onSelect={() => playerStore.setSleepTimer(null)}>
               Off
             </MenuItem>
           </Menu>
@@ -202,7 +202,7 @@ export function UpNext(props: { embedded?: boolean }) {
           <Show when={afterAutoplay().length > 0}>
             <>
               <h4 class="mx-2.5 mt-[18px] mb-0.5 flex items-center gap-1.5 type-callout-emphasized">
-                <InfinityIcon size={14} strokeWidth={2.4} /> AutoPlay
+                <Icon of={InfinityIcon} size={14} /> AutoPlay
               </h4>
               <p class="mx-2.5 mb-2 type-callout text-secondary">Similar music, from YouTube Music’s radio.</p>
               <ol class={list}>{rows(afterAutoplay())}</ol>

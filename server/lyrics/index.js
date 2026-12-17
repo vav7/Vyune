@@ -29,6 +29,7 @@ export function registerLyricsRoutes(app) {
       channel: text(c, 'channel') || undefined,
       isrc: text(c, 'isrc') || undefined,
       q: text(c, 'q') || undefined,
+      preferCaptions: c.req.query('preferCaptions') === '1',
     };
     try {
       const out = await withTimeout(

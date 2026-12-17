@@ -117,6 +117,7 @@ interface RowProps {
   position: number;
   fallbackArtwork: string | null | undefined;
   onPlayRow: () => void;
+  index?: number;
 }
 
 function RowBase(props: RowProps) {
@@ -130,6 +131,7 @@ function RowBase(props: RowProps) {
       class={`${row} ${rowVariant[props.variant]} cursor-pointer`}
       data-variant={props.variant}
       data-current={current() || undefined}
+      style={props.index !== undefined ? { '--i': props.index } : undefined}
       onPointerEnter={() => playerStore.prefetch(track())}
       onClick={(e) => {
         if ((e.target as HTMLElement).closest('button, a, [role="menu"]')) return;
@@ -226,7 +228,7 @@ function RowBase(props: RowProps) {
         </span>
         <TrackMenu
           track={track()}
-          class="absolute end-2.5 hidden size-7 place-items-center rounded-full text-key group-focus-within/row:grid group-hover/row:grid hover:bg-quinary data-open:grid"
+          class="absolute end-2.5 grid size-7 place-items-center rounded-full text-key opacity-0 pointer-events-none transition-opacity duration-150 group-focus-within/row:opacity-100 group-focus-within/row:pointer-events-auto group-hover/row:opacity-100 group-hover/row:pointer-events-auto hover:bg-quinary data-open:opacity-100 data-open:pointer-events-auto"
         />
       </div>
     </div>
@@ -290,7 +292,7 @@ export function TrackList(props: TrackListProps) {
       <Show when={props.variant === 'playlist'}>
         <Header />
       </Show>
-      <div ref={container}>
+      <div ref={container} data-waterfall-rows={!virtual() || undefined}>
         <Show when={virtual()} fallback={
           <For each={props.tracks}>
             {(track, i) => (
@@ -298,6 +300,7 @@ export function TrackList(props: TrackListProps) {
                 track={track}
                 variant={props.variant}
                 position={i() + 1}
+                index={i()}
                 fallbackArtwork={props.fallbackArtwork}
                 onPlayRow={() => playRow(i())}
               />

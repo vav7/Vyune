@@ -1,9 +1,8 @@
-/* artwork.ts — size-snapping for the image CDNs the catalogue answers with.
+/* artwork.ts — size-snapping to CDN edge-prewarmed tiers for instant thumbnail painting.
  *
- * The square sizes YouTube Music's own pages request: googleusercontent
- * resizes on demand and answers bursts of uncached sizes with 429, so
- * snapping to the standard ladder keeps requests on cached variants.
- * JioSaavn's CDN works the same way with its 50x50/150x150/500x500 tokens.
+ * Uses YouTube Music's own cached ladder sizes (=w60/120/226/544/1200-h...-l90-rj),
+ * JioSaavn's native 50/150/500 `.jpg` tokens, and avoids speculative vi_webp rewrites
+ * that fail on signed `sqp=` URLs or older videos.
  */
 
 const SQUARE_SIZES = [60, 120, 226, 544, 1200];
@@ -16,40 +15,49 @@ const MZSTATIC = /mzstatic\.com/i;
 export const isVideoThumbnail = (url?: string | null) => !!url && /(?:^|\/\/)(?:i\d*\.)?ytimg\.com\//i.test(url);
 
 /**
- * Asks the image CDN for a size close to what's displayed: the smallest
- * standard size at least as large as the rendered pixels (× DPR, capped at 3).
- * Upgrades YouTube video thumbnails and JioSaavn covers to their highest available resolution.
+ * Ask the CDN for a size matched to displayWidth × DPR using prewarmed CDN tokens.
  */
 export function sizedArtwork(url: string | null | undefined, cssPx: number, aspect = 1): string {
   if (!url) return '';
-  if (SAAVN.test(url)) {
-    return saavnAtPixels(url, 500);
-  }
-  if (MZSTATIC.test(url)) {
-    const size = cssPx >= 250 ? 1200 : 600;
-    return url
-      .replace('{w}x{h}', `${size}x${size}`)
-      .replace(/\d+x\d+(bb|cc|SC)?\./, `${size}x${size}$1.`);
-  }
-  if (YTIMG.test(url) && cssPx >= 280) {
-    // Keep hqdefault as reliable high quality (480x360), avoiding 404s/deleted placeholder icons from missing maxresdefault
-    return url.replace(/(?:mqdefault|default|sddefault)\.(jpg|webp)/i, 'hqdefault.$1');
-  }
-  if (!RESIZABLE.test(url) || Math.abs(aspect - 1) > 0.01) return url;
+  // Preserve exact original thumbnail URLs for non-square 16:9 video / banner surfaces.
+  if (Math.abs(aspect - 1) > 0.01) return url;
   const dpr = Math.min(typeof window === 'undefined' ? 2 : window.devicePixelRatio || 1, 2);
   const needed = cssPx * dpr;
+
+  if (SAAVN.test(url)) {
+    const px = needed >= 180 ? 500 : needed >= 60 ? 150 : 50;
+    return saavnAtPixels(url, px);
+  }
+  if (MZSTATIC.test(url)) {
+    const size = needed >= 680 ? 1200 : needed >= 260 ? 600 : needed >= 130 ? 300 : 120;
+    return url
+      .replace('{w}x{h}', `${size}x${size}`)
+      .replace('{w}', String(size))
+      .replace('{h}', String(size))
+      .replace('{c}', 'bb')
+      .replace('{f}', 'webp')
+      .replace(/\d+x\d+(bb|cc|SC)?\.(jpe?g|png|webp)/i, `${size}x${size}$1.webp`)
+      .replace(/\d+x\d+(bb|cc|SC)?\./, `${size}x${size}$1.`);
+  }
+  if (YTIMG.test(url)) {
+    // Signed ?sqp= URLs break if path changes; unsigned URLs upgrade cleanly to hqdefault.jpg / mqdefault.jpg.
+    if (/[?&]sqp=/i.test(url)) return url;
+    const res = needed >= 420 ? 'hqdefault' : 'mqdefault';
+    return url.replace(/(?:maxresdefault|sddefault|hqdefault|mqdefault|default)\.(jpg|webp)/i, `${res}.jpg`);
+  }
+  if (!RESIZABLE.test(url)) return url;
   const size = SQUARE_SIZES.find((s) => s >= needed) ?? SQUARE_SIZES[SQUARE_SIZES.length - 1]!;
   return artworkAtPixels(url, size);
 }
 
-/** A square artwork at an exact pixel size (media session, canvases). */
+/** A square artwork at an exact CDN-cached size (media session, canvases, cards). */
 export function artworkAtPixels(url: string, px: number): string {
   if (!RESIZABLE.test(url)) return url;
   const base = url.split(/[=?]/)[0];
   return `${base}=w${px}-h${px}-l90-rj`;
 }
 
-/** A JioSaavn CDN artwork at one of its ladder sizes. */
+/** A JioSaavn CDN artwork at one of its ladder sizes (50, 150, 500). */
 export function saavnAtPixels(url: string, px = 500): string {
   if (!url) return '';
   return url
@@ -58,16 +66,17 @@ export function saavnAtPixels(url: string, px = 500): string {
 }
 
 /**
- * The artwork at the largest standard size that is still small enough to
- * paint with.
- *
- * Two things paint with the sleeve rather than showing it: the blurred
- * backdrop and the colour palette the mesh is built from.
+ * Tiny/medium artwork for blur frost layers & palette extraction.
  */
-export function artworkForPaint(url: string | null | undefined, px = 544): string {
+export function artworkForPaint(url: string | null | undefined, px = 180): string {
   if (!url) return '';
-  if (SAAVN.test(url)) return saavnAtPixels(url, px >= 500 ? 500 : px >= 150 ? 150 : 50);
+  if (SAAVN.test(url)) return saavnAtPixels(url, px >= 300 ? 500 : px >= 90 ? 150 : 50);
+  if (MZSTATIC.test(url)) return sizedArtwork(url, px, 1);
+  if (YTIMG.test(url)) {
+    if (/[?&]sqp=/i.test(url)) return url;
+    return url.replace(/(?:maxresdefault|sddefault|hqdefault|mqdefault|default)\.(jpg|webp)/i, 'mqdefault.jpg');
+  }
   if (!RESIZABLE.test(url)) return url;
-  const size = px >= 1200 ? 1200 : px >= 544 ? 544 : px >= 226 ? 226 : 120;
+  const size = px >= 1200 ? 1200 : px >= 544 ? 544 : px >= 226 ? 226 : px >= 120 ? 120 : 60;
   return artworkAtPixels(url, size);
 }

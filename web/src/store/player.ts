@@ -1,4 +1,5 @@
 import { engageIframeFallback, releaseIframeFallback } from '@/lib/iframeAudio';
+import { isAudioRouted } from '@/lib/audioPulse';
 import { queryClient } from '@/lib/queryClient';
 import { currentTier, TIERS } from '@/lib/perf';
 import { api as apiClient } from '@/lib/api';
@@ -69,6 +70,8 @@ export function subscribeProgress(fn: ProgressFn): () => void {
 export interface PlayContext {
   type: 'search' | 'album' | 'playlist' | 'artist';
   title?: string;
+  /** Standalone MV / live video: stop playback when finished instead of continuing queue/radio. */
+  standaloneVideo?: boolean;
 }
 
 export interface PlayerState {
@@ -124,6 +127,10 @@ export interface PlayerState {
 let shuffleOrder: number[] = [];
 let pendingAutoplay = false;
 let activeLoadSession = 0;
+let trackDirection: 1 | -1 | 0 = 0;
+
+/** Last skip direction (+1 next, -1 prev, 0 direct/jump) for directional track transitions. */
+export const getTrackDirection = () => trackDirection;
 const prefetched = new Map<string, StreamResult>();
 const prefetchedAt = new Map<string, number>();
 const streamRequests = new Map<string, Promise<StreamResult>>();
@@ -174,6 +181,7 @@ const [playerStore, setPlayerStore] = createStore<PlayerState>({
   /* --------- internal helpers (not exposed) --------- */
 
   playQueue(tracks, startIndex = 0, opts) {
+    trackDirection = 0;
     const q = tracks.filter(Boolean);
     shuffleOrder = makeShuffleOrder(q.length);
     const targetIndex = Math.max(0, Math.min(startIndex, q.length - 1));
@@ -252,9 +260,11 @@ const [playerStore, setPlayerStore] = createStore<PlayerState>({
     document.title = 'VYUNE • Feel Every Frequency';
   },
   jump(i) {
+    trackDirection = 0;
     void loadTrack(i);
   },
   next(auto = false) {
+    trackDirection = 1;
     const { queue, repeat } = snap();
     if (!queue.length) return;
     if (auto && repeat === 2) {
@@ -266,6 +276,11 @@ const [playerStore, setPlayerStore] = createStore<PlayerState>({
     if (pos >= queue.length) {
       if (repeat >= 1) pos = 0;
       else if (auto) {
+        if (snap().sourceContext?.standaloneVideo || snap().current?.originalVideoSound) {
+          audio.pause();
+          setPlayerStore({ playing: false, loading: false });
+          return;
+        }
         // YT-recommendation behaviour: top up with radio and glide on;
         // if the radio fetch is still in flight, wait briefly for it
         scheduleRadioTopUp();
@@ -289,6 +304,7 @@ const [playerStore, setPlayerStore] = createStore<PlayerState>({
       audio.currentTime = 0;
       return;
     }
+    trackDirection = -1;
     const { queue } = snap();
     if (!queue.length) return;
     let pos = posInOrder() - 1;
@@ -463,6 +479,24 @@ function clearStallTimer() {
   stallTimer = null;
 }
 
+function pickPlayableSrc(stream: StreamResult): string {
+  // YouTube googlevideo URLs are UA/IP bound (VISIONOS / ANDROID_VR) and frequently 403
+  // directly in desktop Chromium, adding a slow retry cycle. Use /api/media proxy first for YT!
+  if ((stream.source !== 'saavn' || isAudioRouted()) && stream.proxy) {
+    return stream.proxy;
+  }
+  return stream.url || stream.proxy || '';
+}
+
+const prewarmedMedia = new Set<string>();
+function prewarmStreamHead(stream: StreamResult): void {
+  const url = stream.proxy || stream.url;
+  if (!url || !url.startsWith('/api/media') || prewarmedMedia.has(url)) return;
+  prewarmedMedia.add(url);
+  if (prewarmedMedia.size > 12) prewarmedMedia.delete(prewarmedMedia.values().next().value!);
+  void fetch(url, { headers: { Range: 'bytes=0-262143' } }).catch(() => undefined);
+}
+
 async function recoverStream(track: Track, shouldResume: boolean) {
   if (recoveringStream || recoveredTrackId === track.id || snap().current !== track) return;
   recoveringStream = true;
@@ -473,7 +507,7 @@ async function recoverStream(track: Track, shouldResume: boolean) {
   try {
     const fallback = await resolveStream(track, true);
     if (snap().current !== track) return;
-    const fallbackSrc = fallback.url || fallback.proxy;
+    const fallbackSrc = pickPlayableSrc(fallback);
     if (fallbackSrc) {
       audio.src = fallbackSrc;
       applyVolume();
@@ -559,6 +593,7 @@ function drainPrefetchQueue() {
         if (snap().current?.id === track.id) return;
         prefetched.set(track.id, stream);
         prefetchedAt.set(track.id, Date.now());
+        prewarmStreamHead(stream);
         while (prefetched.size > 3) {
           const oldest = prefetched.keys().next().value!;
           prefetched.delete(oldest);
@@ -614,7 +649,7 @@ async function loadTrack(index: number, autoplay = true) {
   }
 
   // If the track is from a video playlist or carries a video still thumbnail, resolve authentic studio album poster
-  if (track && (isVideoThumbnail(track.thumb) || track.isUpload || !track.thumb)) {
+  if (track && !track.originalVideoSound && (isVideoThumbnail(track.thumb) || track.isUpload || !track.thumb)) {
     const cached = getCachedArtwork(track);
     if (cached && cached !== track.thumb) {
       track.thumb = cached;
@@ -654,7 +689,7 @@ async function loadTrack(index: number, autoplay = true) {
     const stream = await resolveStream(track);
     if (session !== activeLoadSession || snap().current?.id !== track.id) return; // skipped while resolving
 
-    const chosenSrc = stream.url || stream.proxy;
+    const chosenSrc = pickPlayableSrc(stream);
     if (!chosenSrc) throw new Error('no_stream_url');
 
     audio.src = chosenSrc;
@@ -699,7 +734,7 @@ async function loadTrack(index: number, autoplay = true) {
       recoveredTrackId = track.id;
       const fallback = await resolveStream(track, true);
       if (session !== activeLoadSession || snap().current?.id !== track.id) return;
-      const fallbackSrc = fallback.url || fallback.proxy;
+      const fallbackSrc = pickPlayableSrc(fallback);
       if (fallbackSrc) {
         audio.src = fallbackSrc;
         applyVolume();
@@ -751,8 +786,8 @@ async function loadTrack(index: number, autoplay = true) {
    side, while their original JioSaavn stream remains the selected source. */
 let toppingUp = false;
 function scheduleRadioTopUp() {
-  const { queue, index, current, autoDj } = snap();
-  if (!autoDj) return;
+  const { queue, index, current, autoDj, sourceContext } = snap();
+  if (!autoDj || sourceContext?.standaloneVideo || current?.originalVideoSound) return;
   if (!current || toppingUp || queue.length - index > 2) return;
   toppingUp = true;
   api
@@ -812,7 +847,8 @@ audio.addEventListener('timeupdate', clearStallTimer);
 audio.addEventListener('waiting', () => scheduleStreamRecovery(4500));
 audio.addEventListener('stalled', () => scheduleStreamRecovery(6500));
 audio.addEventListener('timeupdate', () => {
-  const { queue, index } = snap();
+  const { queue, index, sourceContext, current } = snap();
+  if (sourceContext?.standaloneVideo || current?.originalVideoSound) return;
   if (index >= 0 && queue.length - index <= 2 && audio.duration - audio.currentTime <= 45) {
     scheduleRadioTopUp();
   }
@@ -922,27 +958,31 @@ setInterval(() => {
 
 /* ------------------------------ thumbnail helpers ------------------------------ */
 
-/** Rewrite the size token in a CDN art URL (yt/saavn/googleusercontent). */
+/** Rewrite the size token in a CDN art URL to fast CDN-cached sizes. */
 const sized = (url: string, px: number) => {
   if (!url) return '';
   const u = String(url);
   if (/mzstatic\.com/.test(u)) {
-    return u.replace(/\d+x\d+bb\./, `${px}x${px}bb.`);
+    return u
+      .replace('{w}x{h}', `${px}x${px}`)
+      .replace(/\d+x\d+(bb|cc|SC)?\.(jpe?g|png|webp)/i, `${px}x${px}$1.webp`)
+      .replace(/\d+x\d+(bb|cc|SC)?\./, `${px}x${px}$1.`);
   }
   if (/googleusercontent\.com|ggpht\.com/.test(u)) {
     const base = u.split(/[=?]/)[0];
     return `${base}=w${px}-h${px}-l90-rj`;
   }
   if (/saavncdn\.com/.test(u)) {
-    const saavnSize = px >= 500 ? 500 : px >= 150 ? 150 : 50;
+    const saavnSize = px >= 300 ? 500 : px >= 100 ? 150 : 50;
     if (/-(50x50|150x150|500x500)(\.\w+)?$/.test(u)) {
       return u.replace(/-(50x50|150x150|500x500)(\.\w+)?$/, `-${saavnSize}x${saavnSize}.jpg`);
     }
     return u.replace(/\.jpg$/, `-${saavnSize}x${saavnSize}.jpg`);
   }
-  if (/ytimg\.com/i.test(u) && px >= 300) {
-    // Prefer hq720 if requested for large poster, but keep original available as immediate fallback
-    return u.replace(/(?:mqdefault|default|sddefault)\.(jpg|webp)/i, 'hqdefault.$1');
+  if (/ytimg\.com/i.test(u)) {
+    if (/[?&]sqp=/i.test(u)) return u;
+    const res = px >= 400 ? 'hqdefault' : 'mqdefault';
+    return u.replace(/(?:maxresdefault|sddefault|hqdefault|mqdefault|default)\.(jpg|webp)/i, `${res}.jpg`);
   }
   return u;
 };
@@ -951,29 +991,30 @@ const hiRes = (url: string) => {
   if (!url) return '';
   const u = String(url);
   if (/ytimg\.com/i.test(u)) {
-    return u.replace(/(?:hqdefault|mqdefault|default|sddefault)\.(jpg|webp)/i, 'hq720.$1');
+    if (/[?&]sqp=/i.test(u)) return u;
+    return u.replace(/(?:mqdefault|default|sddefault)\.(jpg|webp)/i, 'hqdefault.jpg');
   }
   return sized(u, 1200);
 };
 
-/** Use catalogue/album artwork preferred; falls back to available thumbnail. */
+/** Card/pill artwork: compact 226px edge-cached image so lists & mini-player paint fast. */
 export function thumbCandidates(t: Pick<Track, 'thumb' | 'source' | 'id' | 'title' | 'artists' | 'album'>): string[] {
   const cached = getCachedArtwork(t as Track);
   const src = cached || t.thumb;
   if (!src) return [];
-  return [sized(src, 544)];
+  return [sized(String(src), 226)];
 }
 
-/** Fullscreen poster: highest-resolution catalogue artwork preferred; falls back to available thumbnail instantly. */
+/** Fullscreen poster: highest-resolution catalogue artwork strictly for FullScreenPlayer. */
 export function posterCandidates(t: Pick<Track, 'thumb' | 'source' | 'id' | 'title' | 'artists' | 'album'>): string[] {
   const cached = getCachedArtwork(t as Track);
   const src = cached || t.thumb;
   if (!src) return [];
   const u = String(src);
   if (/ytimg\.com/i.test(u)) {
-    // Return reliable hqdefault thumbnail first so player opens instantly with no 404s
-    const base = u.replace(/(?:mqdefault|default|sddefault)\.(jpg|webp)/i, 'hqdefault.$1');
-    return [base];
+    if (/[?&]sqp=/i.test(u)) return [u];
+    const hq = u.replace(/(?:mqdefault|default|sddefault)\.(jpg|webp)/i, 'hqdefault.jpg');
+    return [hq];
   }
   const high = hiRes(src);
   return high !== src ? [high, src] : [src];

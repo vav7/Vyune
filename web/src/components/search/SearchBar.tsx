@@ -2,8 +2,9 @@
  * submit button on the left, the text in the middle, and a clear (×) on the
  * right that appears once there is something to clear. Return submits too. */
 
-import { createEffect, on, onMount, Show } from 'solid-js';
+import { createEffect, on, onMount, Show, type JSX } from 'solid-js';
 import { X } from 'lucide-solid';
+import { Icon } from '@/components/icons/Icon';
 import { SearchIcon } from '@/components/icons/NavIcons';
 
 export function SearchBar(props: {
@@ -12,9 +13,12 @@ export function SearchBar(props: {
   onSubmit: (text: string) => void;
   onClear: () => void;
   onKeyDown?: (event: KeyboardEvent) => void;
+  onFocusChange?: (focused: boolean) => void;
+  dropdown?: JSX.Element;
   autofocus?: boolean;
 }) {
   let input!: HTMLInputElement;
+  let wrapRef!: HTMLDivElement;
   onMount(() => {
     if (props.autofocus) input.focus();
   });
@@ -25,44 +29,62 @@ export function SearchBar(props: {
   }));
 
   return (
-    <form
-      role="search"
-      class="sr-field flex h-12 w-full max-w-[640px] items-center gap-3 rounded-full border border-white/[0.14] bg-white/[0.07] px-4 backdrop-blur-xl transition-all duration-200 focus-within:border-white/25 focus-within:bg-white/[0.10]"
-      onSubmit={(event) => {
-        event.preventDefault();
-        props.onSubmit(input.value);
-        input.blur();
+    <div
+      ref={wrapRef}
+      class="relative w-full"
+      onFocusOut={(event) => {
+        const next = event.relatedTarget as Node | null;
+        if (!next || !wrapRef.contains(next)) {
+          props.onFocusChange?.(false);
+        }
       }}
     >
-      <button type="submit" class="grid size-9 flex-none place-items-center rounded-full text-secondary transition-colors hover:text-primary active:scale-95" aria-label="Search">
-        <SearchIcon size={18} />
-      </button>
-      <input
-        ref={input}
-        type="search"
-        value={props.value}
-        enterkeyhint="search"
-        autocomplete="off"
-        autocapitalize="off"
-        spellcheck={false}
-        placeholder="Search songs, artists, albums…"
-        class="min-w-0 flex-1 bg-transparent type-body text-white placeholder:text-white/40 outline-none [&::-webkit-search-cancel-button]:hidden"
-        onInput={(event) => props.onInput(event.currentTarget.value)}
-        onKeyDown={(event) => props.onKeyDown?.(event)}
-      />
-      <Show when={props.value}>
-        <button
-          type="button"
-          class="grid size-7 flex-none place-items-center rounded-full bg-white/[0.09] text-white/75 backdrop-blur-md transition-all duration-150 hover:bg-white/[0.18] hover:text-white active:scale-90"
-          aria-label="Clear search"
-          onClick={() => {
-            props.onClear();
-            input.focus();
-          }}
-        >
-          <X size={14} strokeWidth={2} />
+      <form
+        role="search"
+        class="sr-field vy-glass-pane flex h-12 w-full items-center gap-3 rounded-[14px] px-4 transition-colors duration-200 focus-within:border-white/35"
+        onSubmit={(event) => {
+          event.preventDefault();
+          props.onFocusChange?.(false);
+          props.onSubmit(input.value);
+          input.blur();
+        }}
+      >
+        <button type="submit" class="grid size-9 flex-none place-items-center rounded-full text-secondary transition-colors hover:text-primary active:scale-95" aria-label="Search">
+          <SearchIcon size={18} />
         </button>
-      </Show>
-    </form>
+        <input
+          id="global-search"
+          ref={input}
+          type="search"
+          value={props.value}
+          enterkeyhint="search"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck={false}
+          placeholder="Search songs, artists, albums…"
+          class="min-w-0 flex-1 bg-transparent type-body text-white placeholder:text-white/45 outline-none [&::-webkit-search-cancel-button]:hidden"
+          onFocus={() => props.onFocusChange?.(true)}
+          onInput={(event) => {
+            props.onFocusChange?.(true);
+            props.onInput(event.currentTarget.value);
+          }}
+          onKeyDown={(event) => props.onKeyDown?.(event)}
+        />
+        <Show when={props.value}>
+          <button
+            type="button"
+            class="grid size-7 flex-none place-items-center rounded-full bg-white/[0.12] text-white/80 backdrop-blur-md transition-all duration-150 hover:bg-white/[0.22] hover:text-white active:scale-90"
+            aria-label="Clear search"
+            onClick={() => {
+              props.onClear();
+              input.focus();
+            }}
+          >
+            <Icon of={X} size={14} />
+          </button>
+        </Show>
+      </form>
+      {props.dropdown}
+    </div>
   );
 }

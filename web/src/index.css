@@ -20,16 +20,6 @@
 /* Tailwind's hover: is (hover: hover)-gated; the design's hovers aren't. */
 @custom-variant hover (&:hover);
 
-@keyframes glass-drift {
-  from { transform: scale(1.22) translate3d(-3%, -2%, 0) rotate(-1.5deg); }
-  to { transform: scale(1.38) translate3d(3%, 2.5%, 0) rotate(1.5deg); }
-}
-@media (prefers-reduced-motion: reduce) {
-  canvas[class*='glass-drift'] {
-    animation: none;
-  }
-}
-
 /**
  * Apple's system font, bundled for browsers on other platforms that have no
  * system fonts. Its own family name, so a copy installed on a Mac can't stand in.
@@ -168,7 +158,6 @@
   --breakpoint-lg: 1000px;
 
   --animate-*: initial;
-  --animate-menu-in: menu-in 0.12s ease-out;
   --animate-slide-in: slide-in var(--duration-panel) var(--ease-out-panel) forwards;
   --animate-fade: fade 0.15s ease-out;
   --animate-zoom: zoom 0.2s ease-out;
@@ -183,12 +172,6 @@
   --animate-lyric-line: lyric-line 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
   --animate-lyric-rise: lyric-rise 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
 
-  @keyframes menu-in {
-    from {
-      opacity: 0;
-      transform: scale(0.97);
-    }
-  }
   @keyframes slide-in {
     from {
       transform: translateX(100%);
@@ -210,7 +193,14 @@
     }
   }
   @keyframes page-in {
-    from { opacity: 0; }
+    from {
+      opacity: 0;
+      transform: translate3d(0, 8px, 0) scale(0.995);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
   }
   @keyframes enter {
     from {
@@ -388,24 +378,12 @@
   font: --value([*]) var(--font-family);
 }
 
-/* Glass (report §1): the sidebar, the side panel and the phone's top bar. */
-@utility glass-material {
-  background:
-    radial-gradient(130% 85% at 12% 0%, rgba(255, 255, 255, 0.10) 0%, transparent 58%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0.01) 35%, rgba(0, 0, 0, 0.28) 100%),
-    rgba(0, 0, 0, 0.50);
-  backdrop-filter: blur(32px) saturate(2);
-  -webkit-backdrop-filter: blur(32px) saturate(2);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.50),
-    inset 0 0 0 0.5px rgba(255, 255, 255, 0.10),
-    0 28px 70px -22px rgba(0, 0, 0, 0.85);
-}
 
-/* The player pill's glass: pure optical liquid refraction with dual-vector rim and specular drift. */
+
+/* The player pill's glass: unified Vyune Liquid Glass with artwork tint + dual-vector rim. */
 @utility glass-pill {
   isolation: isolate;
+  --vy-glass-tint: var(--song-tint, transparent);
 
   &::before,
   &::after {
@@ -419,26 +397,31 @@
   &::before {
     z-index: -1;
     background:
-      radial-gradient(120% 80% at 15% 0%, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.03) 45%, transparent 70%),
-      radial-gradient(100% 70% at 85% 100%, color-mix(in srgb, var(--song-tint, transparent) 18%, transparent) 0%, transparent 68%),
-      rgba(0, 0, 0, 0.52);
-    backdrop-filter: blur(32px) saturate(2);
-    -webkit-backdrop-filter: blur(32px) saturate(2);
-    transition: background-color 400ms cubic-bezier(0.22, 1, 0.36, 1);
+      radial-gradient(120px circle at var(--mx, 50%) var(--my, 30%), rgb(255 255 255 / var(--vy-glint-a, 0)), transparent 72%),
+      radial-gradient(120% 80% at 15% 0%, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.03) 45%, transparent 72%),
+      radial-gradient(100% 70% at 85% 100%, color-mix(in srgb, var(--vy-glass-tint) 24%, transparent) 0%, transparent 68%),
+      color-mix(in srgb, var(--vy-glass-tint) var(--vy-glass-tint-amount), var(--vy-glass-regular));
+    backdrop-filter: blur(var(--vy-glass-blur)) saturate(var(--vy-glass-sat));
+    -webkit-backdrop-filter: blur(var(--vy-glass-blur)) saturate(var(--vy-glass-sat));
+    transition: background-color 400ms cubic-bezier(0.22, 1, 0.36, 1), --vy-glint-a 0.35s var(--ease-glide);
     box-shadow:
-      0 24px 60px -12px rgba(0, 0, 0, 0.75),
-      0 8px 24px -6px rgba(0, 0, 0, 0.50),
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.40),
-      inset 0 -1px 0 0 rgba(255, 255, 255, 0.08);
-    border: 1px solid rgba(255, 255, 255, 0.14);
+      var(--vy-glass-shadow),
+      inset 0 1px 0 var(--vy-glass-toplight),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.10);
+  }
+
+  @media (hover: hover) {
+    &[data-glint]:hover::before {
+      --vy-glint-a: 0.2;
+    }
   }
 
   &::after {
     z-index: 2;
-    padding: var(--liquid-glass-rim-width, 0.75px);
+    padding: 1px;
     background:
-      linear-gradient(to right, rgba(255,255,255,0), var(--liquid-glass-rim-light, rgba(255,255,255,0.35)) 16%, var(--liquid-glass-rim-light, rgba(255,255,255,0.35)) 84%, rgba(255,255,255,0)),
-      linear-gradient(to bottom, rgba(0,0,0,0), var(--liquid-glass-rim-dark, rgba(0,0,0,0.3)) 16%, var(--liquid-glass-rim-dark, rgba(0,0,0,0.3)) 84%, rgba(0,0,0,0));
+      linear-gradient(to right, transparent, var(--vy-glass-rim-light) 16%, var(--vy-glass-rim-light) 84%, transparent),
+      linear-gradient(to bottom, transparent, var(--vy-glass-rim-dark) 16%, var(--vy-glass-rim-dark) 84%, transparent);
     -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
     -webkit-mask-composite: xor;
     mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
@@ -448,18 +431,6 @@
 /* ==========================================================================
  * glasscn-components Core Liquid Glass Engine & Utilities
  * ========================================================================== */
-
-@keyframes liquid-drift {
-  0% {
-    background-position: 0% 0%, 100% 100%, 0% 0%;
-  }
-  50% {
-    background-position: 30% 20%, 70% 80%, 0% 0%;
-  }
-  100% {
-    background-position: 0% 0%, 100% 100%, 0% 0%;
-  }
-}
 
 /*
  * Glance: a CSS-only directional specular hover shine from glasscn.
@@ -514,49 +485,7 @@
   --glance-angle: calc(--value(number) * 1deg);
 }
 
-/* Glasscn 5-tier Material System */
-@utility glass-clear {
-  backdrop-filter: blur(8px) saturate(1.9) brightness(1.05);
-  -webkit-backdrop-filter: blur(8px) saturate(1.9) brightness(1.05);
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow: 0 4px 20px -4px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.3);
-}
 
-@utility glass-frosted {
-  backdrop-filter: blur(28px) saturate(1.8) brightness(1.04);
-  -webkit-backdrop-filter: blur(28px) saturate(1.8) brightness(1.04);
-  background: rgba(18, 18, 24, 0.65);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.22);
-}
-
-@utility glass-subtle {
-  backdrop-filter: blur(12px) saturate(1.5);
-  -webkit-backdrop-filter: blur(12px) saturate(1.5);
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
-}
-
-@utility glass-liquid {
-  backdrop-filter: blur(32px) saturate(1.85) brightness(1.06);
-  -webkit-backdrop-filter: blur(32px) saturate(1.85) brightness(1.06);
-  background:
-    radial-gradient(120% 85% at 15% 8%, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.05) 40%, rgba(255, 255, 255, 0) 70%),
-    radial-gradient(110% 80% at 85% 100%, rgba(255, 255, 255, 0.06) 0%, rgba(0, 0, 0, 0) 60%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(0, 0, 0, 0.25) 100%),
-    rgba(14, 14, 18, 0.65);
-  background-size: 200% 200%, 180% 180%, 100% 100%, 100% 100%;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.45),
-    inset 0 -14px 28px -10px rgba(255, 255, 255, 0.08),
-    inset 1px 0 0 0 rgba(255, 255, 255, 0.12),
-    inset -1px 0 0 0 rgba(255, 255, 255, 0.10),
-    0 28px 70px -18px rgba(0, 0, 0, 0.65),
-    0 10px 28px -10px rgba(0, 0, 0, 0.45);
-}
 
 /* Artwork's 0.5px inner stroke (report §1, "Inner stroke"), Apple's "has-borders". */
 @utility artwork-stroke {
@@ -745,28 +674,11 @@
   }
   #scrollable-page::-webkit-scrollbar { display: none; }
   #scrollable-page[data-artwork],
-  #scrollable-page[data-artwork][data-tint] {
+  #scrollable-page[data-artwork][data-tint],
+  #scrollable-page[data-home] {
     background-color: transparent !important;
     background: transparent !important;
   }
-  #scrollable-page[data-artwork]::before {
-    content: '';
-    position: fixed;
-    inset: -76px 0 -76px 0;
-    z-index: 0;
-    pointer-events: none;
-  }
-  #scrollable-page[data-artwork]::before,
-  /* A pale poster is scattered: the wash is darkened and quieted so the page never glares,
-     while a dark or colourful one keeps every bit of its colour. */
-  #scrollable-page[data-pale]::before,
-  @keyframes artwork-tint-in {
-    from { opacity: 0; }
-    to { opacity: 0.8; }
-  }
-  #scrollable-page[data-home] { background-color: var(--pageBG); }
-  /* The page backdrop is the shared frost canvas; the old full-screen blurred wash is retired. */
-  #scrollable-page[data-artwork]::before { display: none !important; }
 
   /* Titles in the display face (important: the type-* tokens set the font shorthand). */
   h1, h2, h3 { font-family: var(--font-display) !important; letter-spacing: -0.028em; }
@@ -777,7 +689,7 @@
     border-radius: 12px;
     border: 1px solid rgba(255, 255, 255, 0.07);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
-    transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+    transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
   }
   .track-row:hover {
     background: rgba(255, 255, 255, 0.09);
@@ -803,6 +715,10 @@
   [data-waterfall] > li {
     animation: waterfall-in 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
     animation-delay: calc(min(var(--i, 0), 12) * 18ms);
+  }
+  [data-waterfall-rows] > .track-row {
+    animation: waterfall-in 340ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    animation-delay: calc(min(var(--i, 0), 12) * 24ms);
   }
   @keyframes waterfall-in {
     from { opacity: 0; transform: translate3d(0, 10px, 0); }
@@ -832,7 +748,8 @@
       0 8px 24px -4px rgba(0, 0, 0, 0.45);
   }
   @media (prefers-reduced-motion: reduce) {
-    [data-waterfall] > li { animation: none; }
+    [data-waterfall] > li,
+    [data-waterfall-rows] > .track-row { animation: none; }
   }
 
   /* Tucked-away sidebar: the page takes the whole width, the glass slides off. */
@@ -842,31 +759,10 @@
   @keyframes hero-rise {
     from { opacity: 0; transform: translateY(14px); }
   }
-  /* The slowest devices keep the colour and lose the full-screen blur. */
-  /* Not on the fastest tier: the wash is a plain gradient of the artwork's own colour —
-     the same hue and depth, but nothing to blur, so scrolling stays on the compositor. */
-  html:not([data-perf='high']) #scrollable-page[data-artwork]::before,
-  html:not([data-perf='high']) .artwork-tint-wash {
-    background-image: radial-gradient(110% 75% at 18% 0%, var(--page-tint, #20202a) 0%, transparent 72%);
-    filter: none;
-    opacity: 0.95;
-  }
-  html:not([data-perf='high']) .artwork-tint-wash--pale { opacity: 0.7; }
-  /* An artist page with a playing motion clip frosts that clip instead: the
-     artwork wash and the tint colour step aside for it. */
-  /* Not a hard cut to black: the tint stays in the page colour and glides there. */
+  /* Keep Artist pages translucent over the live ambient engine instead of cutting to opaque black. */
   #scrollable-page[data-motion] {
-    background-color: color-mix(in srgb, var(--page-tint, #07070b) 26%, #07070b) !important;
-  }
-  #scrollable-page[data-artwork],
-  #scrollable-page[data-motion] {
-    transition: background-color 1800ms cubic-bezier(0.4, 0, 0.2, 1) !important;
-  }
-  #scrollable-page[data-motion]::before {
-    display: none !important;
-  }
-  @media (max-width: 484px) {
-    #scrollable-page[data-artwork]::before { inset: calc(var(--mobile-top-bar-height) - 76px) -76px -76px; }
+    background-color: transparent !important;
+    transition: background-color 1200ms cubic-bezier(0.4, 0, 0.2, 1) !important;
   }
 }
 
@@ -960,8 +856,8 @@
   z-index: var(--z-web-chrome);
   height: 100%;
   min-height: 0;
-  overflow: hidden;
-  /* When the panel is closed its width is 0; the grid still reserves the column. */
+  overflow: visible;
+  /* When the panel is closed its width is 0; overflow stays visible so exit slides never clip. */
 }
 
 .mc-col-chrome {
@@ -996,27 +892,29 @@
   }
 }
 
-/* Artist hover scale on track rows (report §2): the artists column scales on hover. */
+/* Artist hover column: keep layout steady with zero scale jump on row hover. */
 .track-artists {
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
-  transform-origin: left center;
-}
-.track-row:hover .track-artists,
-.track-row:focus-within .track-artists {
-  transform: scale(1.02);
-}
-@media (prefers-reduced-motion: reduce) {
-  .track-artists { transition: none; }
+  transition: color 180ms ease;
 }
 
 /* The light behind the glass: the open page's colours as soft pools, fixed behind the sidebar
    column, so the sidebar always has something to refract. The colours are registered so they glide. */
-@property --amb1 { syntax: '<color>'; inherits: true; initial-value: #3a3a42; }
-@property --amb2 { syntax: '<color>'; inherits: true; initial-value: #2c2c33; }
-@property --amb3 { syntax: '<color>'; inherits: true; initial-value: #45454d; }
-@property --amb4 { syntax: '<color>'; inherits: true; initial-value: #34343b; }
+@property --amb1 { syntax: '<color>'; inherits: true; initial-value: #5c1f35; }
+@property --amb2 { syntax: '<color>'; inherits: true; initial-value: #23326b; }
+@property --amb3 { syntax: '<color>'; inherits: true; initial-value: #6b2d52; }
+@property --amb4 { syntax: '<color>'; inherits: true; initial-value: #382254; }
+@property --song-tint { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --vy-glint-a { syntax: '<number>'; inherits: true; initial-value: 0; }
 
-.mc-frame { position: relative; isolation: isolate; }
+.mc-frame {
+  position: relative;
+  isolation: isolate;
+  transition:
+    --amb1 1.4s cubic-bezier(0.4, 0, 0.2, 1),
+    --amb2 1.4s cubic-bezier(0.4, 0, 0.2, 1),
+    --amb3 1.4s cubic-bezier(0.4, 0, 0.2, 1),
+    --amb4 1.4s cubic-bezier(0.4, 0, 0.2, 1);
+}
 .mc-ambient {
   position: absolute;
   inset: 0;
@@ -1028,6 +926,55 @@
     radial-gradient(900px 600px at 50% 40%, var(--amb3, transparent) 0%, transparent 68%);
   opacity: 0.55;
   transition: opacity 1.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ---- Vyune Ambient Engine (transform & opacity ONLY) ---- */
+.vy-ambient { position: absolute; inset: -12%; opacity: 1; }
+.vy-blob { position: absolute; display: block; border-radius: 50%; will-change: transform; }
+.vy-blob-a {
+  inset: -10% 30% 20% -12%;
+  background: radial-gradient(closest-side, var(--amb1, transparent), transparent 72%);
+}
+.vy-blob-b {
+  inset: 25% -14% -12% 35%;
+  background: radial-gradient(closest-side, var(--amb2, transparent), transparent 70%);
+}
+.vy-blob-c {
+  inset: 8% 12% 18% 22%;
+  background: radial-gradient(closest-side,
+    color-mix(in srgb, var(--amb1, transparent) 55%, var(--amb3, transparent)), transparent 68%);
+}
+
+.vy-ambient[data-mode='still'] .vy-blob { animation: none; }
+
+@keyframes vy-drift-a {
+  from { transform: translate3d(-2%, -1%, 0) scale(1); }
+  to   { transform: translate3d(3%, 2%, 0) scale(1.12); }
+}
+@keyframes vy-drift-b {
+  from { transform: translate3d(2%, 1%, 0) scale(1.08); }
+  to   { transform: translate3d(-3%, -2%, 0) scale(1); }
+}
+@keyframes vy-drift-c {
+  from { transform: translate3d(0, 2%, 0) scale(0.96) rotate(-2deg); }
+  to   { transform: translate3d(1%, -2%, 0) scale(1.1) rotate(2deg); }
+}
+.vy-ambient[data-mode='living'] .vy-blob-a,
+.vy-ambient[data-mode='pulse'] .vy-blob-a { animation: vy-drift-a 26s ease-in-out infinite alternate; }
+.vy-ambient[data-mode='living'] .vy-blob-b,
+.vy-ambient[data-mode='pulse'] .vy-blob-b { animation: vy-drift-b 34s ease-in-out infinite alternate; }
+.vy-ambient[data-mode='living'] .vy-blob-c,
+.vy-ambient[data-mode='pulse'] .vy-blob-c { animation: vy-drift-c 41s ease-in-out infinite alternate; }
+.vy-ambient[data-paused] .vy-blob { animation-play-state: paused; }
+
+.vy-ambient[data-mode='pulse'] .vy-blob-a { scale: calc(1 + var(--pulse-bass, 0) * 0.22); }
+.vy-ambient[data-mode='pulse'] .vy-blob-b { scale: calc(1 + var(--pulse-mid, 0) * 0.16); }
+.vy-ambient[data-mode='pulse'] .vy-blob-c { opacity: calc(0.7 + var(--pulse-air, 0) * 0.5); }
+.vy-ambient[data-mode='pulse'] { opacity: calc(var(--ambient-intensity, 0.58) + var(--pulse-bass, 0) * 0.18); }
+
+@media (prefers-reduced-motion: reduce) {
+  .vy-blob { animation: none !important; }
+  .vy-ambient[data-mode='pulse'] .vy-blob { scale: 1; }
 }
 
 /* ------------------------------------------------------------------ */
@@ -1159,13 +1106,4 @@
   .circle-lockup, .circle-lockup-art { transition-duration: 0.01ms !important; }
 }
 
-/* Search sits BESIDE the open side panel (lyrics, queue) and BEHIND the bottom player, so a song
-   started from search shows up in both at once instead of being hidden under the sheet. */
-@media (min-width: 768px) {
-  html[data-panel='open'] .search-sheet { right: var(--side-panel-width) !important; }
-  .search-sheet { transition: right var(--duration-panel, 300ms) var(--ease-panel, ease); }
-}
-.search-sheet { padding-bottom: calc(var(--player-pill-height, 56px) + var(--player-bottom-offset, 12px) + 12px); }
-@media (max-width: 639.99px) {
-  .search-sheet { padding-bottom: calc(var(--mini-player-height) + 8px + env(safe-area-inset-bottom, 0px)); }
-}
+

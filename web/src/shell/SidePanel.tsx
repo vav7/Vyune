@@ -1,8 +1,10 @@
-import { createEffect, createMemo, lazy, onCleanup, Show, Suspense } from 'solid-js';
+import { createEffect, createMemo, createSignal, lazy, onCleanup, Show, Suspense } from 'solid-js';
 import { PanelRight } from 'lucide-solid';
+import { Icon } from '@/components/icons/Icon';
 import { playerStore } from '@/store/player';
-import { uiStore } from '@/store/ui';
+import { uiStore, type SidePanel as SidePanelKind } from '@/store/ui';
 import { UpNext } from './UpNext';
+import { animate, prefersReducedMotion } from '@/lib/motion';
 
 // Load the lyric panel on first open so the GSAP renderer stays out of the initial bundle.
 const LyricsPanel = lazy(() => import('./LyricsPanel').then((m) => ({ default: m.LyricsPanel })));
@@ -10,15 +12,61 @@ const LyricsPanel = lazy(() => import('./LyricsPanel').then((m) => ({ default: m
 /** Up Next / Lyrics glass panel (report §7). */
 export function SidePanel() {
   let shell!: HTMLElement;
+  let exitAnim: ReturnType<typeof animate> | null = null;
+
+  const panel = createMemo(() => uiStore.sidePanel);
+  const [mountedPanel, setMountedPanel] = createSignal<SidePanelKind>(panel());
+
+  createEffect(() => {
+    const next = panel();
+    if (next) {
+      exitAnim?.stop();
+      exitAnim = null;
+      if (shell) {
+        shell.style.pointerEvents = '';
+        shell.style.transform = '';
+        shell.style.opacity = '';
+      }
+      setMountedPanel(next);
+      return;
+    }
+    const current = mountedPanel();
+    if (!current) return;
+    if (!shell?.isConnected) {
+      setMountedPanel(null);
+      return;
+    }
+    const reduce = prefersReducedMotion();
+    const isFloat = current === 'lyrics' && !!uiStore.lyricsFloat && innerWidth >= 640;
+    shell.style.pointerEvents = 'none';
+    const anim = animate(
+      shell,
+      isFloat
+        ? { opacity: [1, 0], scale: [1, 0.96] }
+        : { x: ['0%', '100%'], opacity: [1, 0.7] },
+      {
+        duration: reduce ? 0.01 : isFloat ? 0.16 : 0.24,
+        ease: [0.4, 0, 1, 1],
+      },
+    );
+    exitAnim = anim;
+    anim.then(
+      () => {
+        if (exitAnim === anim && !uiStore.sidePanel) setMountedPanel(null);
+      },
+      () => undefined,
+    );
+  });
+
+  onCleanup(() => exitAnim?.stop());
 
   // The panel keeps its place in the layout under the full-screen player, so
   // nothing slides or re-flows when the player closes. Only its lyrics stand
   // down while the player shows its own: one lyric engine running at a time.
-  const panel = createMemo(() => uiStore.sidePanel);
-  const lyricsLive = () => panel() === 'lyrics' && !playerStore.fullscreen;
+  const lyricsLive = () => mountedPanel() === 'lyrics' && !playerStore.fullscreen;
   const float = () => uiStore.lyricsFloat;
 
-  const floating = createMemo(() => panel() === 'lyrics' && !!float());
+  const floating = createMemo(() => mountedPanel() === 'lyrics' && !!float());
 
   const MARGIN = 8;
   /** Keep the whole card on screen: the viewport is the only bound it has. */
@@ -89,14 +137,14 @@ export function SidePanel() {
   };
 
   return (
-    <Show when={panel()} keyed>
+    <Show when={mountedPanel()} keyed>
       {(active) => (
         <aside
           ref={shell}
           class={
             floating()
-              ? 'fixed z-[70] isolate flex h-[min(640px,78dvh)] min-h-[260px] w-[400px] min-w-[280px] max-h-[calc(100dvh-16px)] max-w-[calc(100vw-16px)] resize flex-col overflow-hidden rounded-[8px] bg-black/50 [backdrop-filter:blur(24px)_saturate(1.7)] border border-white/14 shadow-[0_32px_80px_-16px_rgba(0,0,0,0.85)] animate-[fade-in_160ms_ease-out_both] [&::-webkit-resizer]:bg-transparent max-sm:inset-0 max-sm:h-auto max-sm:w-full max-sm:max-w-none max-sm:resize-none max-sm:rounded-none max-sm:border-0'
-              : 'absolute top-[2px] bottom-[2px] right-[2px] z-(--z-web-chrome) isolate flex w-[calc(var(--side-panel-width)-4px)] animate-slide-in flex-col overflow-hidden rounded-[6px] panel-glass max-sm:inset-0 max-sm:w-full max-sm:rounded-none max-sm:border-0'
+              ? 'fixed z-[70] isolate flex h-[min(640px,78dvh)] min-h-[260px] w-[400px] min-w-[280px] max-h-[calc(100dvh-16px)] max-w-[calc(100vw-16px)] resize flex-col overflow-hidden rounded-[6px] bg-black/50 [backdrop-filter:blur(28px)_saturate(1.85)] border border-white/14 shadow-[0_32px_80px_-16px_rgba(0,0,0,0.85)] animate-[fade-in_160ms_ease-out_both] [&::-webkit-resizer]:bg-transparent max-sm:inset-0 max-sm:h-auto max-sm:w-full max-sm:max-w-none max-sm:resize-none max-sm:rounded-none max-sm:border-0'
+              : 'absolute top-[2px] bottom-[2px] right-[2px] z-(--z-web-chrome) isolate flex w-[calc(var(--side-panel-width)-4px)] animate-slide-in flex-col overflow-hidden rounded-[5px] panel-glass max-sm:inset-0 max-sm:w-full max-sm:rounded-none max-sm:border-0'
           }
           aria-label={active === 'up-next' ? 'Up Next' : 'Lyrics'}
           style={floating() && float() && innerWidth >= 640 ? { left: `${float()!.x}px`, top: `${float()!.y}px` } : undefined}
@@ -120,7 +168,7 @@ export function SidePanel() {
                 title="Dock lyrics"
                 onClick={() => uiStore.setLyricsFloat(null)}
               >
-                <PanelRight size={14} />
+                <Icon of={PanelRight} size={14} />
               </button>
             </Show>
           </Show>

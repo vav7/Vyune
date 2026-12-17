@@ -43,12 +43,41 @@ const wordTimed = (line: LyricsLine) =>
   line.text.some((syllable) => !syllable.lineSynced && syllable.endtime > syllable.timestamp) &&
   (line.text.length === 1 ? !line.text[0].lineSynced : new Set(line.text.map((s) => `${s.timestamp}|${s.endtime}`)).size > 1);
 
-export function linesToTtml(lines: readonly LyricsLine[], opts: { translation?: boolean; romanization?: boolean } = {}): string {
+/** Clamp overlapping line/word end times (and lingering final YouTube caption words) cleanly before next line starts. */
+function clampLines(lines: readonly LyricsLine[], youtube = false): LyricsLine[] {
+  return lines.map((line, i) => {
+    const next = lines[i + 1]?.timestamp;
+    const limit = typeof next === 'number' && next > line.timestamp ? next : Infinity;
+    const endtime = Math.min(line.endtime > line.timestamp ? line.endtime : limit, limit);
+    const clamp = (parts: readonly Syllable[] | undefined) =>
+      parts?.map((word, j, arr) => {
+        const start = word.timestamp;
+        const following = arr[j + 1]?.timestamp;
+        const boundary = limit > start + 60 ? limit - 20 : limit;
+        const end = Math.min(
+          word.endtime > start ? word.endtime : endtime,
+          endtime,
+          boundary,
+          typeof following === 'number' && following > start ? following : Infinity,
+          youtube && j === arr.length - 1 ? start + 1400 : Infinity,
+        );
+        return { ...word, endtime: Math.max(start + 1, end) };
+      }) ?? [];
+    return {
+      ...line,
+      endtime,
+      text: clamp(line.text),
+      backgroundText: clamp(line.backgroundText),
+    };
+  });
+}
+
+export function linesToTtml(lines: readonly LyricsLine[], opts: { translation?: boolean; romanization?: boolean; youtube?: boolean } = {}): string {
   const hasContent = (line: LyricsLine) =>
     line.text.some((s) => s.text && s.text.trim().length > 0) ||
     (line.backgroundText && line.backgroundText.some((s) => s.text && s.text.trim().length > 0));
 
-  const rows = lines.filter((line) => !line.section && hasContent(line));
+  const rows = clampLines(lines.filter((line) => !line.section && hasContent(line)), !!opts.youtube);
   const anyWordTimed = rows.some(wordTimed);
 
   let body = '';

@@ -15,7 +15,8 @@ import { CommandPalette } from '@/components/CommandPalette';
 import { playerStore } from '@/store/player';
 import { uiStore } from '@/store/ui';
 import { PanelLeft } from 'lucide-solid';
-import { useArtworkColor } from '@/lib/artworkColor';
+import { Icon } from '@/components/icons/Icon';
+import { lastArtworkColor, rememberArtworkColor, useArtworkColor } from '@/lib/artworkColor';
 import { pageArtStore } from '@/lib/pageArt';
 import { useWarmLyrics } from '@/lib/lyricsWarm';
 import { AppBackground } from '@/components/ui/glass/AppBackground';
@@ -48,8 +49,8 @@ function Toast() {
   );
 }
 
-// Neutral baseline: colours bloom purely from the active song or hero poster.
-const AMBIENT = ['transparent', 'transparent', 'transparent', 'transparent'];
+// Warm default ambient jewel tones so frame 1 and empty states glow richly instead of flashing black.
+const AMBIENT = ['#5c1f35', '#23326b', '#6b2d52', '#382254'];
 
 export function Layout(props: RouteSectionProps) {
   const sidebarHidden = () => uiStore.sidebarHidden;
@@ -57,11 +58,22 @@ export function Layout(props: RouteSectionProps) {
   const location = useLocation();
   const pathname = () => location.pathname;
 
-  // Real-time artwork color extraction from current playing track or active page/hero poster
+  // Real-time artwork color extraction from current playing track or active page/hero poster.
+  // Always hold the last extracted vivid palette across transitions/clicks so UI never flashes black.
   const currentArtwork = () => playerStore.current?.thumb ?? null;
   const songColor = useArtworkColor(currentArtwork);
   const pageColor = useArtworkColor(() => pageArtStore.url);
-  const activeColor = () => songColor() ?? pageColor() ?? null;
+  createEffect(() => {
+    const next = songColor() ?? pageColor();
+    if (next) rememberArtworkColor(next);
+  });
+  const activeColor = () =>
+    songColor() ??
+    pageColor() ??
+    (pageArtStore.palette?.length
+      ? { background: pageArtStore.palette[0]!, dark: true, lum: pageArtStore.lum ?? 0.25, palette: pageArtStore.palette }
+      : null) ??
+    lastArtworkColor();
   const activePalette = () =>
     activeColor()?.palette ??
     (activeColor()?.background ? [activeColor()!.background] : null) ??
@@ -130,7 +142,7 @@ export function Layout(props: RouteSectionProps) {
           data-shown={!sidebarHidden()}
           onClick={() => uiStore.toggleSidebar()}
         >
-          <PanelLeft size={17} />
+          <Icon of={PanelLeft} size={18} />
         </button>
         <MobileTopBar />
       </div>
@@ -139,7 +151,7 @@ export function Layout(props: RouteSectionProps) {
       <div class="mc-col-page relative h-full min-h-0 overflow-hidden">
         <main
           id="scrollable-page"
-          class="relative z-[1] isolate size-full overflow-x-hidden overflow-y-auto overscroll-y-contain [scroll-behavior:auto] [-webkit-overflow-scrolling:touch] will-change-[scroll-position] transform-gpu data-tint:bg-(--page-tint) data-tint:transition-[background-color] data-tint:duration-300 data-tint:ease-out max-sm:pt-(--mobile-top-bar-height)"
+          class="relative z-[1] isolate size-full overflow-x-hidden overflow-y-auto overscroll-y-contain [scroll-behavior:auto] [-webkit-overflow-scrolling:touch] will-change-[scroll-position] transform-gpu max-sm:pt-(--mobile-top-bar-height)"
         >
           {/* Clears the floating pill: its height, its offset, and some air. */}
           <div class="relative z-[1] min-h-full pb-[calc(var(--player-pill-height)+var(--player-bottom-offset)+40px)] max-sm:pb-[calc(var(--mini-player-height)+24px)]">

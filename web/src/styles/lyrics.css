@@ -27,7 +27,7 @@
   overflow: hidden;
   overscroll-behavior: contain;
   touch-action: none;
-  font-family: 'MC SF Pro Display', 'SF Pro Rounded', 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Inter Variable', 'Inter', system-ui, sans-serif;
+  font-family: var(--font-lyrics);
 }
 .mc-kinetic-viewport[data-full='true'] {
   --mc-lyric-size: 30px;
@@ -63,8 +63,9 @@
   border-radius: 0.5em;
   font-size: calc(var(--mc-lyric-size) * 0.92);
   font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: -0.028em;
+  line-height: 1.22;
+  letter-spacing: -0.022em;
+  font-synthesis: none;
   color: var(--word-ahead);
   text-wrap: pretty;
   /* Long words and URLs wrap cleanly at word boundaries instead of breaking mid-word. */
@@ -83,7 +84,7 @@
 }
 .mc-kinetic-viewport[data-full='true'] .mc-kinetic-line {
   font-size: var(--mc-lyric-size);
-  letter-spacing: -0.034em;
+  letter-spacing: -0.022em;
 }
 .mc-kinetic[data-rtl='true'] .mc-kinetic-line,
 .mc-kinetic-line[data-align='end'] {
@@ -214,7 +215,7 @@
   margin: 0;
   padding-bottom: 2px;
   overflow: hidden;
-  font-family: 'MC SF Pro Display', 'SF Pro Rounded', 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Inter Variable', 'Inter', system-ui, sans-serif !important;
+  font-family: var(--font-lyrics) !important;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -225,22 +226,24 @@
 .fs-oneline-line {
   display: inline-block;
   font-size: 15px;
-  font-weight: 750;
-  line-height: 1.5;
+  font-weight: 700;
+  line-height: 1.22;
   letter-spacing: -0.022em;
-  font-family: 'MC SF Pro Display', 'SF Pro Rounded', 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Inter Variable', 'Inter', system-ui, sans-serif !important;
+  font-synthesis: none;
+  font-family: var(--font-lyrics) !important;
   white-space: nowrap;
   will-change: transform, opacity;
 }
 .fs-oneline-words {
   margin: 0;
   white-space: nowrap;
-  font-weight: 750;
-  font-family: 'MC SF Pro Display', 'SF Pro Rounded', 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Inter Variable', 'Inter', system-ui, sans-serif !important;
+  font-weight: 700;
+  font-synthesis: none;
+  font-family: var(--font-lyrics) !important;
 }
 .fs-oneline-words--solid {
   color: #ffffff;
-  font-weight: 750;
+  font-weight: 700;
 }
 /* Inside the one line the painted word does not need room above it, and stays stationary (no bounce). */
 .fs-oneline .lyric-word { white-space: pre; padding-block: 0.1em 0.14em; margin-block: -0.1em -0.14em; }

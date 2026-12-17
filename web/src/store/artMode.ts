@@ -34,6 +34,12 @@ const write = (mode: ArtMode) => {
 export interface ArtModeState {
   mode: ArtMode;
   setMode: (mode: ArtMode) => void;
+  /** True when FullScreenPlayer expands the Music Video into full-viewport Cinema Mode. */
+  cinema: boolean;
+  setCinema: (cinema: boolean) => void;
+  /** Direct videoId override when launched from an Artist Music Video or Live Performance card. */
+  cinemaVideoForTrack: { trackId: string; videoId: string } | null;
+  setCinemaVideo: (trackId: string, videoId: string | null) => void;
   /** Tapping the poster: art → visualiser → mv → art. */
   cycle: () => ArtMode;
   /** The versions of the playing song's video (official, director's cut…), published by the poster. */
@@ -48,10 +54,15 @@ export interface ArtModeState {
 
 export const [artModeStore, setArtModeStore] = createStore<ArtModeState>({
   mode: read(),
+  cinema: false,
+  cinemaVideoForTrack: null,
   versions: [],
   versionIndex: 0,
   visualizerPhase: 'live_art',
   setVisualizerPhase: (visualizerPhase) => setArtModeStore({ visualizerPhase }),
+  setCinema: (cinema) => setArtModeStore({ cinema }),
+  setCinemaVideo: (trackId, videoId) =>
+    setArtModeStore({ cinemaVideoForTrack: videoId ? { trackId, videoId } : null }),
   setVersions: (labels) =>
     setArtModeStore((state) =>
       state.versions.length === labels.length && state.versions.every((l, i) => l === labels[i])
@@ -61,7 +72,10 @@ export const [artModeStore, setArtModeStore] = createStore<ArtModeState>({
   setVersionIndex: (versionIndex) => setArtModeStore({ versionIndex }),
   setMode: (mode) => {
     write(mode);
-    setArtModeStore({ mode });
+    setArtModeStore((state) => ({
+      mode,
+      cinema: mode === 'mv' ? state.cinema : false,
+    }));
   },
   cycle: () => {
     const next = ART_MODES[(ART_MODES.indexOf(artModeStore.mode) + 1) % ART_MODES.length]!;

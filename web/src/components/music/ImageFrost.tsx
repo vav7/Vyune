@@ -28,13 +28,13 @@ export function ImageFrost(props: { src: string | null; dim?: number; palette?: 
     onCleanup(() => window.clearTimeout(timer));
   });
 
-  const veilAlpha = () => Math.min(0.78, Math.max(0.20, props.dim ?? 0.35));
+  const veilAlpha = () => Math.min(0.58, Math.max(0.14, props.dim ?? 0.24));
 
   return (
     <div class={`absolute inset-0 overflow-hidden bg-transparent ${props.class ?? ''}`} aria-hidden="true">
       <For each={layers()}>{(layer) => <FrostLayer url={layer.url} />}</For>
       <div
-        class="absolute inset-0 transition-colors duration-700"
+        class="absolute inset-0 transition-colors duration-500"
         style={{ 'background-color': `rgba(0, 0, 0, ${veilAlpha().toFixed(3)})` }}
       />
     </div>
@@ -46,12 +46,12 @@ function FrostLayer(props: { url: string }) {
 
   return (
     <img
-      src={proxiedImg(artworkForPaint(props.url, 240))}
+      src={proxiedImg(artworkForPaint(props.url, 320))}
       alt=""
       aria-hidden="true"
       decoding="async"
       onLoad={() => setReady(true)}
-      class={`pointer-events-none absolute inset-0 size-full scale-[1.2] object-cover transition-opacity duration-700 ease-out will-change-[opacity] [filter:blur(48px)_saturate(1.45)] [transform:translate3d(0,0,0)_scale(1.2)] ${ready() ? 'opacity-100' : 'opacity-0'}`}
+      class={`pointer-events-none absolute inset-0 size-full scale-[1.24] object-cover transition-opacity duration-350 ease-out will-change-[opacity] [filter:blur(64px)_saturate(1.85)_brightness(1.06)] [transform:translate3d(0,0,0)_scale(1.24)] ${ready() ? 'opacity-100' : 'opacity-0'}`}
     />
   );
 }

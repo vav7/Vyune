@@ -6,12 +6,12 @@ import {
   ForwardIcon,
   LyricsActiveIcon,
   LyricsIcon,
-  PauseIcon,
-  PlayIcon,
   RepeatIcon,
   RepeatOneIcon,
   ShuffleIcon,
 } from '@/components/icons/Transport';
+import { PlayPause } from '@/components/icons/PlayPause';
+import { openPlayerWithMorph } from '@/lib/posterMorph';
 import { AppleMotionArtwork } from '@/components/music/AppleMotionArtwork';
 import { sizedArtwork } from '@/lib/artwork';
 import { artModeStore } from '@/store/artMode';
@@ -51,7 +51,7 @@ export function SidebarPlayer() {
             </div>
 
             <div class="glass-card song-glass flex items-center justify-between rounded-[20px] px-2 py-1.5">
-              <button class={button} aria-label="Shuffle" aria-pressed={playerStore.shuffle} onClick={() => playerStore.toggleShuffle()}>
+              <button class={`${button} vy-toggle`} aria-label="Shuffle" aria-pressed={playerStore.shuffle} onClick={() => playerStore.toggleShuffle()}>
                 <ShuffleIcon size={22} />
               </button>
               <button class={button} aria-label="Previous" onClick={() => playerStore.prev(false)}>
@@ -62,16 +62,14 @@ export function SidebarPlayer() {
                 aria-label={playerStore.playing || playerStore.loading ? 'Pause' : 'Play'}
                 onClick={() => playerStore.toggle()}
               >
-                <Show when={playerStore.playing || playerStore.loading} fallback={<PlayIcon size={26} />}>
-                  <PauseIcon size={26} />
-                </Show>
+                <PlayPause playing={playerStore.playing || playerStore.loading} size={26} />
               </button>
               <button class={button} aria-label="Next" onClick={() => playerStore.next(false)}>
                 <ForwardIcon size={22} />
               </button>
-              <button class={button} aria-label="Repeat" aria-pressed={playerStore.repeat !== 0} onClick={() => playerStore.cycleRepeat()}>
+              <button class={`${button} vy-toggle`} aria-label="Repeat" aria-pressed={playerStore.repeat !== 0} onClick={() => playerStore.cycleRepeat()}>
                 <Show when={playerStore.repeat === 2} fallback={<RepeatIcon size={22} />}>
-                  <RepeatOneIcon size={22} />
+                  <RepeatOneIcon size={22} class="vy-repeat-one" />
                 </Show>
               </button>
             </div>
@@ -80,7 +78,7 @@ export function SidebarPlayer() {
               <button
                 class="relative size-14 flex-none overflow-hidden rounded-[6px] bg-joe artwork-stroke"
                 aria-label="Open full screen player"
-                onClick={() => playerStore.setFullscreen(true)}
+                onClick={(e) => openPlayerWithMorph(e.currentTarget)}
               >
                 <Show when={thumb}>
                   {(src) => <img src={sizedArtwork(src(), 112)} alt="" referrerPolicy="no-referrer" decoding="async" class="size-full object-cover" />}
@@ -110,7 +108,7 @@ export function SidebarPlayer() {
                   onClick={() => uiStore.toggleSidePanel('lyrics')}
                 >
                   <Show when={uiStore.sidePanel === 'lyrics'} fallback={<LyricsIcon size={18} />}>
-                    <LyricsActiveIcon size={18} />
+                    <LyricsActiveIcon size={18} class="vy-lyrics-active" />
                   </Show>
                 </button>
                 <button

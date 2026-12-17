@@ -11,10 +11,10 @@
  * Nothing here scores or re-orders rows: what YouTube Music returns is shown. */
 
 import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type JSX } from 'solid-js';
-import { Portal } from 'solid-js/web';
 import { useQuery } from '@tanstack/solid-query';
 import { useNavigate, useSearchParams } from '@solidjs/router';
 import { ListEnd, Play, X } from 'lucide-solid';
+import { Icon } from '@/components/icons/Icon';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { Artwork } from '@/components/music/Artwork';
 import { TrackMenu } from '@/components/music/TrackMenu';
@@ -22,6 +22,8 @@ import { formatDuration, hrefFor } from '@/components/music/links';
 import { playTrack } from '@/components/music/play';
 import { SearchBar } from '@/components/search/SearchBar';
 import { api } from '@/lib/api';
+import { useArtworkColor } from '@/lib/artworkColor';
+import { usePageTint } from '@/lib/usePageTint';
 import { playerStore } from '@/store/player';
 import { searchHistory, type HistoryEntry } from '@/store/searchHistory';
 import type { Card, SearchFilter, SearchRow, Track } from '@/lib/types';
@@ -115,7 +117,7 @@ function SongRow(props: { track: Track; onPlay: () => void; active?: boolean }) 
       </button>
       <TrackMenu
         track={props.track}
-        class="grid size-9 flex-none place-items-center rounded-full text-secondary opacity-0 transition-opacity hover:text-primary group-hover:opacity-100 focus-visible:opacity-100 data-[open]:opacity-100 max-sm:opacity-100"
+        class="grid size-9 flex-none place-items-center rounded-full text-secondary opacity-0 transition-all duration-150 hover:bg-white/[0.12] hover:text-primary group-hover:opacity-100 focus-visible:opacity-100 data-[open]:opacity-100 max-sm:opacity-100"
       />
     </div>
   );
@@ -157,34 +159,75 @@ const SectionTitle = (props: { children: JSX.Element }) => (
 /* Top result                                                        */
 /* ---------------------------------------------------------------- */
 
+function TopBrowseCard(props: { item: BrowseItem; onOpen: () => void }) {
+  const href = () => hrefFor(props.item.kind, props.item.id) || '/';
+  const label = () => ({ artist: 'Artist', album: 'Album', playlist: 'Playlist' })[props.item.kind];
+  const subtitle = () => {
+    const sub = (props.item.subtitle || '').trim();
+    const lower = sub.toLowerCase();
+    return lower.startsWith(label().toLowerCase()) ? sub : [label(), sub].filter(Boolean).join(' · ');
+  };
+  return (
+    <PrefetchLink
+      to={href()}
+      hint={{ title: props.item.title, thumb: props.item.thumb, subtitle: subtitle() }}
+      onClick={props.onOpen}
+      data-search-drop
+      style={{ '--i': 0 }}
+      class="mt-1 flex flex-col justify-between rounded-[18px] vy-glass-pane p-5 transition-colors duration-150 hover:bg-white/[0.08]"
+    >
+      <div class="flex items-center gap-4">
+        <div class="w-[88px] flex-none">
+          <Artwork src={props.item.thumb} displayWidth={96} radius={props.item.kind === 'artist' ? '50%' : '8px'} />
+        </div>
+        <div class="flex min-w-0 flex-1 flex-col gap-1">
+          <span class="line-clamp-2 type-title-2-emphasized text-primary">{props.item.title}</span>
+          <span class="truncate type-callout text-secondary">{subtitle()}</span>
+        </div>
+      </div>
+      <div class="mt-5 flex">
+        <span class="inline-flex h-10 items-center justify-center rounded-pill vy-chip-glass px-5 type-body-emphasized text-white">
+          Open {label()}
+        </span>
+      </div>
+    </PrefetchLink>
+  );
+}
+
 function TopResultCard(props: { track: Track; onPlay: () => void }) {
   const isCurrent = () => playerStore.current?.id === props.track.id;
   const artists = () => (props.track.artists || []).join(', ');
   return (
-    <div class={`mt-3 rounded-[16px] glass-card p-4 transition-all duration-200 ${isCurrent() ? 'bg-[color-mix(in_srgb,var(--keyColor)_20%,#ffffff0d)] shadow-[inset_0_0_0_0.5px_var(--cardStroke)]' : ''}`}>
+    <div
+      data-search-drop
+      style={{ '--i': 0 }}
+      class={`mt-1 rounded-[18px] vy-glass-pane p-5 transition-colors duration-150 ${
+        isCurrent() ? 'ring-1 ring-white/30 bg-white/[0.12]' : 'hover:bg-white/[0.06]'
+      }`}
+    >
       <div class="flex items-center gap-4">
-        <div class="w-[72px] flex-none">
-          <Artwork src={props.track.thumb} track={props.track} displayWidth={72} radius="8px" />
+        <div class="w-[88px] flex-none">
+          <Artwork src={props.track.thumb} track={props.track} displayWidth={96} radius="8px" />
         </div>
-        <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span class={`line-clamp-2 type-title-3 ${isCurrent() ? 'text-primary font-semibold' : ''}`}>{props.track.title}</span>
+        <div class="flex min-w-0 flex-1 flex-col gap-1">
+          <span class={`line-clamp-2 type-title-2-emphasized ${isCurrent() ? 'text-primary' : ''}`}>{props.track.title}</span>
           <span class="truncate type-callout text-secondary">
             {['Song', artists()].filter(Boolean).join(' · ')}
           </span>
         </div>
       </div>
-      <div class="mt-3.5 grid grid-cols-2 gap-2.5">
+      <div class="mt-5 grid grid-cols-2 gap-2.5">
         <button
-          class="inline-flex h-10 items-center justify-center gap-2 rounded-pill bg-key-bg type-body-emphasized text-white transition-[filter] hover:brightness-110"
+          class="inline-flex h-10 items-center justify-center gap-2 rounded-pill bg-white text-black type-body-emphasized shadow-md transition-colors hover:bg-white/90"
           onClick={props.onPlay}
         >
-          <Play size={16} fill="currentColor" strokeWidth={0} /> Play
+          <Icon of={Play} size={16} fill="currentColor" /> Play
         </button>
         <button
-          class="inline-flex h-10 items-center justify-center gap-2 rounded-pill bg-white/[0.12] type-body-emphasized text-primary transition-colors hover:bg-white/[0.2]"
+          class="inline-flex h-10 items-center justify-center gap-2 rounded-pill vy-chip-glass type-body-emphasized text-primary transition-colors hover:bg-white/[0.16]"
           onClick={() => playerStore.enqueue(props.track)}
         >
-          <ListEnd size={16} /> Add to Queue
+          <Icon of={ListEnd} size={16} /> Add to Queue
         </button>
       </div>
     </div>
@@ -241,7 +284,7 @@ function HistoryRow(props: { entry: HistoryEntry; onQuery: (q: string) => void; 
         aria-label={`Remove ${e().title} from recent searches`}
         onClick={() => searchHistory.remove(e().key)}
       >
-        <X size={16} />
+        <Icon of={X} size={16} />
       </button>
     </div>
   );
@@ -259,14 +302,12 @@ export default function SearchPage() {
   const filter = (): SearchFilter => (isFilter(params.filter) ? params.filter : 'all');
 
   const [draft, setDraft] = createSignal(submitted());
+  const [focused, setFocused] = createSignal(false);
   // Link-ins (/search?q=…) and back/forward move the URL: the field follows.
   createEffect(on(submitted, (q) => setDraft((d) => (d.trim() === q ? d : q)), { defer: true }));
 
-  const view = () => {
-    const text = draft().trim();
-    if (!text) return 'recents' as const;
-    return text === submitted() ? ('results' as const) : ('suggest' as const);
-  };
+  const hasResults = () => !!submitted();
+  const suggestOpen = () => focused() && !!draft().trim() && draft().trim() !== submitted();
 
   const leave = () => {
     if (window.history.length > 1) nav(-1);
@@ -276,6 +317,10 @@ export default function SearchPage() {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       if (document.querySelector('[role="menu"], .command-palette')) return;
+      if (suggestOpen()) {
+        setFocused(false);
+        return;
+      }
       leave();
     };
     window.addEventListener('keydown', onKey);
@@ -285,6 +330,7 @@ export default function SearchPage() {
   const submit = (text: string) => {
     const q = text.trim();
     if (!q) return;
+    setFocused(false);
     searchHistory.addQuery(q);
     setDraft(q);
     setParams({ q, filter: filter() === 'all' ? undefined : filter() }, { replace: true });
@@ -294,13 +340,13 @@ export default function SearchPage() {
   const [suggestions, setSuggestions] = createSignal<string[]>([]);
   const [typeahead, setTypeahead] = createSignal<SearchRow[]>([]);
   createEffect(() => {
-    if (view() !== 'suggest') return;
+    if (!suggestOpen()) return;
     const text = draft().trim();
     const controller = new AbortController();
     const timer = setTimeout(() => {
       api.suggest(text, controller.signal).then((r) => setSuggestions(r.items || [])).catch(() => {});
       api.typeahead(text, controller.signal).then((r) => setTypeahead(r.rows || [])).catch(() => {});
-    }, 180);
+    }, 160);
     onCleanup(() => {
       clearTimeout(timer);
       controller.abort();
@@ -310,21 +356,21 @@ export default function SearchPage() {
 
   const shownSuggestions = () => {
     const typed = draft().trim().toLowerCase();
-    return suggestions().filter((s) => s.trim().toLowerCase() !== typed).slice(0, 3);
+    return suggestions().filter((s) => s.trim().toLowerCase() !== typed).slice(0, 4);
   };
-  const typeaheadRows = () => typeahead().slice(0, 6);
+  const typeaheadRows = () => typeahead().slice(0, 5);
 
   const [activeIndex, setActiveIndex] = createSignal(-1);
-  createEffect(on([draft, view], () => setActiveIndex(-1)));
+  createEffect(on([draft, suggestOpen], () => setActiveIndex(-1)));
 
-  const suggestTotal = () => (view() === 'suggest' ? shownSuggestions().length + typeaheadRows().length : 0);
+  const suggestTotal = () => (suggestOpen() ? shownSuggestions().length + typeaheadRows().length : 0);
   const scrollActiveIntoView = () => {
     requestAnimationFrame(() => {
       document.querySelector('[data-suggest-active="true"]')?.scrollIntoView({ block: 'nearest' });
     });
   };
   const onSearchKeyDown = (event: KeyboardEvent) => {
-    if (view() !== 'suggest') return;
+    if (!suggestOpen()) return;
     const total = suggestTotal();
     if (!total) return;
     if (event.key === 'ArrowDown') {
@@ -347,6 +393,7 @@ export default function SearchPage() {
       }
       const row = typeaheadRows()[idx - s.length];
       if (!row) return;
+      setFocused(false);
       if (row.kind === 'browse') {
         const item = row.item as BrowseItem;
         remember(item);
@@ -361,7 +408,7 @@ export default function SearchPage() {
   const first = useQuery(() => ({
     queryKey: ['search-page', filter(), submitted()] as const,
     queryFn: ({ signal }: { signal: AbortSignal }) => api.searchPage(submitted(), filter(), signal),
-    enabled: view() === 'results' && !!submitted(),
+    enabled: hasResults(),
     retry: 1,
     retryDelay: 700,
     staleTime: (q: { state: { error: unknown } }) => (q.state.error ? 10_000 : 5 * 60_000),
@@ -411,7 +458,7 @@ export default function SearchPage() {
   const [sentinelEl, setSentinelEl] = createSignal<HTMLDivElement | null>(null);
   createEffect(() => {
     const el = sentinelEl();
-    if (!el || view() !== 'results') return;
+    if (!el || !hasResults()) return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) void loadMore();
@@ -434,10 +481,36 @@ export default function SearchPage() {
   });
 
   /* ---- grouped for the All page ---- */
-  const topTrack = () => rows().find((r): r is Extract<SearchRow, { kind: 'top' }> => r.kind === 'top')?.track;
-  const songs = () => rows().flatMap((r) => (r.kind === 'track' ? [r.track] : []));
-  const browse = (kind: BrowseItem['kind']) =>
-    rows().flatMap((r) => (r.kind === 'browse' && r.item.kind === kind ? [r.item] : []));
+  const topRow = () => rows().find((r) => r.kind === 'top') ?? rows()[0] ?? null;
+  const topTrack = () => {
+    const r = topRow();
+    return r && r.kind !== 'browse' ? r.track : null;
+  };
+  const topBrowse = () => {
+    const r = topRow();
+    return r?.kind === 'browse' ? (r.item as BrowseItem) : null;
+  };
+  const songs = () => {
+    const top = topTrack()?.id;
+    return rows().flatMap((r) => (r.kind === 'track' && r.track.id !== top ? [r.track] : []));
+  };
+  const browse = (kind: BrowseItem['kind']) => {
+    const topId = topBrowse()?.id;
+    return rows().flatMap((r) => (r.kind === 'browse' && r.item.kind === kind && r.item.id !== topId ? [r.item] : []));
+  };
+
+  const pageTintArt = createMemo(() => {
+    const firstRow = rows()[0];
+    if (firstRow) {
+      return firstRow.kind === 'browse' ? firstRow.item.thumb ?? null : firstRow.track.thumb ?? null;
+    }
+    const firstTa = typeaheadRows()[0];
+    if (firstTa) {
+      return firstTa.kind === 'browse' ? firstTa.item.thumb ?? null : firstTa.track.thumb ?? null;
+    }
+    return searchHistory.entries().find((e) => e.thumb)?.thumb ?? playerStore.current?.thumb ?? null;
+  });
+  usePageTint(useArtworkColor(pageTintArt), pageTintArt);
 
   const playFrom = (track: Track) => {
     searchHistory.addTrack(track);
@@ -460,8 +533,10 @@ export default function SearchPage() {
             <button
               role="tab"
               aria-selected={filter() === f.id}
-              class={`h-8 flex-none rounded-pill px-3.5 type-callout-emphasized transition-colors ${
-                filter() === f.id ? 'bg-white text-black font-semibold shadow-md' : 'bg-white/[0.08] border border-white/10 text-white/80 hover:bg-white/[0.14]'
+              class={`h-8 flex-none rounded-pill px-4 type-callout-emphasized transition-colors ${
+                filter() === f.id
+                  ? 'bg-white text-black font-semibold shadow-md'
+                  : 'vy-chip-glass text-white/90 hover:bg-white/[0.16]'
               }`}
               onClick={() => pickFilter(f.id)}
             >
@@ -472,10 +547,10 @@ export default function SearchPage() {
       </div>
 
       <Show when={!first.isError} fallback={
-        <div class="mx-2 mt-10 text-center">
+        <div data-search-drop class="mx-2 mt-10 rounded-[18px] vy-glass-pane p-6 text-center">
           <p class="type-title-3">Search is unavailable right now</p>
           <p class="mt-1 type-callout text-secondary">Check your connection and try again.</p>
-          <button class="mt-4 inline-flex h-9 items-center rounded-pill bg-key-bg px-5 type-body-emphasized text-white" onClick={() => void first.refetch()}>Try Again</button>
+          <button class="mt-4 inline-flex h-9 items-center rounded-pill bg-white text-black px-5 type-body-emphasized" onClick={() => void first.refetch()}>Try Again</button>
         </div>
       }>
         <Show when={!first.isPending || rows().length > 0}>
@@ -483,7 +558,7 @@ export default function SearchPage() {
             when={rows().length > 0}
             fallback={
               <Show when={!first.isPending}>
-                <div class="mx-2 mt-10 text-center">
+                <div data-search-drop class="mx-2 mt-10 rounded-[18px] vy-glass-pane p-6 text-center">
                   <p class="type-title-3">No results</p>
                   <p class="mt-1 type-callout text-secondary">Try a different spelling, or another filter.</p>
                 </div>
@@ -493,7 +568,7 @@ export default function SearchPage() {
             <Show
               when={filter() === 'all'}
               fallback={
-                <div class="mt-1">
+                <div data-search-drop class="mt-2 rounded-[18px] vy-glass-pane p-2 grid grid-cols-1 lg:grid-cols-2 gap-1">
                   <For each={rows()}>
                     {(row) =>
                       row.kind === 'browse' ? (
@@ -506,23 +581,39 @@ export default function SearchPage() {
                 </div>
               }
             >
-              <Show when={topTrack()}>
-                {(track) => (
-                  <>
+              <div class={`grid grid-cols-1 gap-6 items-start ${(topTrack() || topBrowse()) && songs().length ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)]' : ''}`}>
+                <Show when={topTrack() || topBrowse()}>
+                  <div class="min-w-0">
                     <SectionTitle>Top result</SectionTitle>
-                    <TopResultCard track={track()} onPlay={() => playFrom(track())} />
-                  </>
-                )}
-              </Show>
-              <Show when={songs().length}>
-                <SectionTitle>Songs</SectionTitle>
-                <For each={songs()}>{(t) => <SongRow track={t} onPlay={() => playFrom(t)} />}</For>
-              </Show>
+                    <Show when={topTrack()} fallback={
+                      <Show when={topBrowse()}>
+                        {(item) => <TopBrowseCard item={item()} onOpen={() => remember(item())} />}
+                      </Show>
+                    }>
+                      {(track) => <TopResultCard track={track()} onPlay={() => playFrom(track())} />}
+                    </Show>
+                  </div>
+                </Show>
+                <Show when={songs().length}>
+                  <div class="min-w-0">
+                    <SectionTitle>Songs</SectionTitle>
+                    <div
+                      data-search-drop
+                      style={{ '--i': 1 }}
+                      class={`mt-1 rounded-[18px] vy-glass-pane p-1.5 ${!(topTrack() || topBrowse()) ? 'grid grid-cols-1 lg:grid-cols-2 gap-1' : ''}`}
+                    >
+                      <For each={songs()}>{(t) => <SongRow track={t} onPlay={() => playFrom(t)} />}</For>
+                    </div>
+                  </div>
+                </Show>
+              </div>
               <For each={[['artist', 'Artists'], ['album', 'Albums'], ['playlist', 'Playlists']] as const}>
-                {([kind, title]) => (
+                {([kind, title], groupIdx) => (
                   <Show when={browse(kind).length}>
                     <SectionTitle>{title}</SectionTitle>
-                    <For each={browse(kind)}>{(item) => <BrowseRow item={item} onOpen={() => remember(item)} />}</For>
+                    <div data-search-drop style={{ '--i': groupIdx() + 2 }} class="mt-1 rounded-[18px] vy-glass-pane p-2 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-1">
+                      <For each={browse(kind)}>{(item) => <BrowseRow item={item} onOpen={() => remember(item)} />}</For>
+                    </div>
                   </Show>
                 )}
               </For>
@@ -534,117 +625,127 @@ export default function SearchPage() {
     </>
   );
 
-  const Suggest = () => (
-    <div class="mt-1" onMouseDown={(e) => e.preventDefault()}>
-      <For each={shownSuggestions()}>
-        {(text, index) => {
-          const active = () => activeIndex() === index();
-          return (
-            <div
-              data-suggest-active={active() ? 'true' : undefined}
-              class={`${rowBase} ${active() ? 'bg-white/[0.12] shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.22)]' : ''}`}
-              onMouseEnter={() => setActiveIndex(index())}
-            >
-              <button class="flex min-w-0 flex-1 items-center gap-3.5 text-left outline-none" onClick={() => submit(text)}>
-                <svg viewBox="0 0 24 24" class="ml-2 size-5 flex-none text-secondary" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
-                <span class="truncate type-body">{text}</span>
-              </button>
-              <button class="grid size-9 flex-none place-items-center rounded-full text-secondary hover:text-primary" aria-label={`Use “${text}” in the search field`} onClick={() => setDraft(text)}>
-                <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 17L7 7M7 15V7h8" /></svg>
-              </button>
-            </div>
-          );
-        }}
-      </For>
-      <Show when={shownSuggestions().length && typeaheadRows().length}>
-        <div class="mx-2 my-2 h-px bg-white/[0.1]" />
-      </Show>
-      <For each={typeaheadRows()}>
-        {(row, index) => {
-          const idx = () => shownSuggestions().length + index();
-          const active = () => activeIndex() === idx();
-          return (
-            <div onMouseEnter={() => setActiveIndex(idx())}>
-              {row.kind === 'browse' ? (
-                <BrowseRow item={row.item as BrowseItem} active={active()} onOpen={() => remember(row.item as BrowseItem)} />
-              ) : (
-                <SongRow
-                  track={row.track}
-                  active={active()}
-                  onPlay={() => playFrom(row.track)}
-                />
-              )}
-            </div>
-          );
-        }}
-      </For>
-    </div>
+  /* VyuneHD-style stretched floating Liquid Glass suggestions dropdown anchored beneath SearchBar */
+  const SuggestDropdown = () => (
+    <Show when={suggestOpen() && suggestTotal() > 0}>
+      <div
+        role="listbox"
+        aria-label="Search suggestions"
+        class="vy-suggestions absolute top-[calc(100%+8px)] inset-x-0 z-40 max-h-[min(58vh,460px)] overflow-y-auto p-1.5"
+        onMouseDown={(e) => e.preventDefault()}
+      >
+        <For each={shownSuggestions()}>
+          {(text, index) => {
+            const active = () => activeIndex() === index();
+            return (
+              <div
+                data-suggest-active={active() ? 'true' : undefined}
+                class={`${rowBase} ${active() ? 'bg-white/[0.14] shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.22)]' : ''}`}
+                onMouseEnter={() => setActiveIndex(index())}
+              >
+                <button class="flex min-w-0 flex-1 items-center gap-3 text-left outline-none" onClick={() => submit(text)}>
+                  <svg viewBox="0 0 24 24" class="ml-1.5 size-4 flex-none text-secondary" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+                  <span class="truncate type-body">{text}</span>
+                </button>
+                <button class="grid size-8 flex-none place-items-center rounded-full text-secondary hover:text-primary" aria-label={`Use “${text}” in the search field`} onClick={() => setDraft(text)}>
+                  <svg viewBox="0 0 24 24" class="size-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 17L7 7M7 15V7h8" /></svg>
+                </button>
+              </div>
+            );
+          }}
+        </For>
+        <Show when={shownSuggestions().length && typeaheadRows().length}>
+          <div class="mx-2 my-1.5 h-px bg-white/[0.12]" />
+        </Show>
+        <For each={typeaheadRows()}>
+          {(row, index) => {
+            const idx = () => shownSuggestions().length + index();
+            const active = () => activeIndex() === idx();
+            return (
+              <div onMouseEnter={() => setActiveIndex(idx())}>
+                {row.kind === 'browse' ? (
+                  <BrowseRow
+                    item={row.item as BrowseItem}
+                    active={active()}
+                    onOpen={() => {
+                      setFocused(false);
+                      remember(row.item as BrowseItem);
+                    }}
+                  />
+                ) : (
+                  <SongRow
+                    track={row.track}
+                    active={active()}
+                    onPlay={() => {
+                      setFocused(false);
+                      playFrom(row.track);
+                    }}
+                  />
+                )}
+              </div>
+            );
+          }}
+        </For>
+      </div>
+    </Show>
   );
 
   const Recents = () => (
     <Show
       when={searchHistory.entries().length}
       fallback={
-        <div class="mx-2 mt-24 flex flex-col items-center justify-center text-center select-none">
-          <p class="type-title-2-emphasized text-white tracking-tight font-bold">Search</p>
-          <p class="mt-1 max-w-sm type-callout text-white/50">Find songs, artists, albums and playlists.</p>
-        </div>
+        <Show when={!suggestOpen()}>
+          <div data-search-drop class="mx-auto mt-16 max-w-lg rounded-[20px] vy-glass-pane px-6 py-8 text-center select-none">
+            <p class="type-title-2-emphasized text-white tracking-tight font-bold">Search</p>
+            <p class="mt-1.5 type-callout text-white/60">Find songs, artists, albums and playlists.</p>
+          </div>
+        </Show>
       }
     >
       <div class="mx-2 mb-1 mt-4 flex items-center justify-between">
-        <h2 class="type-title-3-emphasized">Recent searches</h2>
+        <h2 class="type-title-2-emphasized">Recent searches</h2>
         <button class="type-callout-emphasized text-key hover:underline" onClick={() => searchHistory.clear()}>Clear</button>
       </div>
-      <For each={searchHistory.entries()}>
-        {(entry) => (
-          <HistoryRow
-            entry={entry}
-            onQuery={(q) => submit(q)}
-            onTrack={(t) => {
-              searchHistory.addTrack(t);
-              playTrack(t);
-            }}
-          />
-        )}
-      </For>
+      <div data-search-drop class="mt-2 rounded-[18px] vy-glass-pane p-2 grid grid-cols-1 md:grid-cols-2 gap-1">
+        <For each={searchHistory.entries()}>
+          {(entry) => (
+            <HistoryRow
+              entry={entry}
+              onQuery={(q) => submit(q)}
+              onTrack={(t) => {
+                searchHistory.addTrack(t);
+                playTrack(t);
+              }}
+            />
+          )}
+        </For>
+      </div>
     </Show>
   );
 
-  // Search is a floating glass pane over the page, to the right of the sidebar: the sidebar stays
-// visible and usable. (On a phone, where the sidebar is a drawer, the pane takes the whole screen.)
-  // It is portalled out of the page so the page's entrance motion cannot pin a
-  // fixed sheet to the page column.
+  // Normal page inside mc-col-page: stretched desktop VyuneHD liquid-glass layout.
   return (
-    <Portal>
-      <Show when={!playerStore.fullscreen}>
-        <div
-          class="search-sheet fixed top-[2px] right-[2px] bottom-[2px] left-[max(2px,var(--web-navigation-width))] z-[calc(var(--z-web-chrome)-2)] flex flex-col overflow-hidden rounded-[6px] border border-white/[0.12] bg-black/50 backdrop-blur-[32px] backdrop-saturate-[2] text-primary shadow-[0_24px_60px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.16)] max-md:inset-0 max-md:rounded-none"
-          role="dialog"
-          aria-label="Search"
-          data-search-sheet
-        >
-          <div class="relative z-20 flex h-[68px] flex-none items-center justify-center gap-3 px-(--body-gutter)">
-            <SearchBar
-              value={draft()}
-              autofocus={!submitted()}
-              onInput={setDraft}
-              onSubmit={submit}
-              onKeyDown={onSearchKeyDown}
-              onClear={() => {
-                setDraft('');
-                setParams({ q: undefined, filter: undefined }, { replace: true });
-              }}
-            />
-          </div>
-          <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-44 [-webkit-overflow-scrolling:touch] will-change-[scroll-position] transform-gpu" data-search-scroll>
-            <div class="mx-auto w-full max-w-[760px] px-(--body-gutter)">
-              <Show when={view() === 'recents'}><Recents /></Show>
-              <Show when={view() === 'suggest'}><Suggest /></Show>
-              <Show when={view() === 'results'}><Results /></Show>
-            </div>
-          </div>
-        </div>
-      </Show>
-    </Portal>
+    <div class="relative z-[1] flex flex-col pt-3 pb-10">
+      <div class="sticky top-0 z-30 mx-auto flex h-[68px] w-full max-w-[1280px] flex-none items-center justify-center gap-3 px-(--body-gutter)">
+        <SearchBar
+          value={draft()}
+          autofocus={!submitted()}
+          onFocusChange={setFocused}
+          onInput={setDraft}
+          onSubmit={submit}
+          onKeyDown={onSearchKeyDown}
+          onClear={() => {
+            setDraft('');
+            setParams({ q: undefined, filter: undefined }, { replace: true });
+          }}
+          dropdown={<SuggestDropdown />}
+        />
+      </div>
+      <div class="mx-auto w-full max-w-[1280px] px-(--body-gutter) pt-1" data-search-scroll>
+        <Show when={hasResults()} fallback={<Recents />}>
+          <Results />
+        </Show>
+      </div>
+    </div>
   );
 }

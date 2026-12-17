@@ -1,4 +1,5 @@
-import { Maximize, Minimize } from 'lucide-solid';
+import { Maximize, Maximize2, Minimize, Minimize2 } from 'lucide-solid';
+import { Icon } from '@/components/icons/Icon';
 import { useQuery } from '@tanstack/solid-query';
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
 import { useLocation } from '@solidjs/router';
@@ -7,12 +8,11 @@ import {
   ForwardIcon,
   LyricsActiveIcon,
   LyricsIcon,
-  PauseIcon,
-  PlayIcon,
   RepeatIcon,
   RepeatOneIcon,
   ShuffleIcon,
 } from '@/components/icons/Transport';
+import { PlayPause } from '@/components/icons/PlayPause';
 import { Artwork } from '@/components/music/Artwork';
 import { Marquee } from '@/components/music/Marquee';
 import { SongTitle } from '@/components/music/SongTitle';
@@ -28,12 +28,13 @@ import { PrefetchLink } from '@/components/PrefetchLink';
 import { api } from '@/lib/api';
 import { isVideoThumbnail } from '@/lib/artwork';
 import { cleanArtistDisplay } from '@/lib/artistCredits';
-import { posterCandidates, thumbCandidates, playerStore } from '@/store/player';
+import { posterCandidates, thumbCandidates, getTrackDirection, playerStore } from '@/store/player';
 import { LyricsPanel, LyricPreview } from './LyricsPanel';
 import { ArtworkBackdrop } from './ArtworkBackdrop';
 import { UpNext } from './UpNext';
 import { useScrubber } from './useScrubber';
 import { useSongTint } from '@/lib/useSongTint';
+import { takePosterFlipRect } from '@/lib/posterMorph';
 
 /** Whether the browser is in its own full-screen mode. */
 function useBrowserFullScreen() {
@@ -45,23 +46,25 @@ function useBrowserFullScreen() {
 }
 
 /** The seek line under the track's names: thicker on hover, with the times beneath its ends. */
-function Scrubber() {
+function Scrubber(props: { cinema?: boolean }) {
   const { setBarRef, setElapsedRef, setRemainingRef, dragging, handlers } = useScrubber();
   return (
     <div class="group/scrub" data-dragging={dragging() || undefined}>
-      {/* A taller hit area than the line it carries. */}
-      <div class="group/hit flex h-5 cursor-pointer touch-none items-center" {...handlers}>
+      {/* A taller hit area than the line it carries; --progress sits here so both track & thumb read it. */}
+      <div
+        ref={setBarRef}
+        class={`group/hit relative flex ${props.cinema ? 'h-6' : 'h-5'} cursor-pointer touch-none items-center [--progress:0]`}
+        {...handlers}
+      >
         <div
-          class="h-1.5 flex-1 overflow-hidden rounded-[999px] bg-white/15 backdrop-blur-md transition-[height,background-color] duration-200 ease-out group-hover/hit:h-2.5 group-data-dragging/scrub:h-2.5 shadow-[inset_0_1px_1px_rgba(0,0,0,0.4)]"
+          class={`vy-scrub-track relative ${props.cinema ? 'h-3 bg-white/22' : 'h-2.5 bg-white/15'} flex-1 overflow-hidden rounded-[999px] backdrop-blur-md shadow-[inset_0_1px_1px_rgba(0,0,0,0.4)]`}
           aria-hidden="true"
         >
-          <div
-            ref={setBarRef}
-            class="size-full origin-left scale-x-(--progress) bg-gradient-to-r from-white/90 via-white to-white shadow-[0_0_16px_rgba(255,255,255,0.75)] transition-[background-color,shadow] duration-200 ease-out [--progress:0] group-hover/hit:shadow-[0_0_22px_rgba(255,255,255,1)]"
-          />
+          <div class="size-full origin-left scale-x-(--progress) bg-gradient-to-r from-white/90 via-white to-white shadow-[0_0_16px_rgba(255,255,255,0.75)]" />
         </div>
+        <span class="vy-scrub-thumb" aria-hidden="true" />
       </div>
-      <div class="mt-1 flex justify-between type-[600_12px/15px] tabular-nums text-tertiary">
+      <div class={`mt-1 flex justify-between type-[600_12px/15px] tabular-nums ${props.cinema ? 'text-white/80' : 'text-tertiary'}`}>
         <span ref={setElapsedRef} />
         <span ref={setRemainingRef} />
       </div>
@@ -94,9 +97,7 @@ function Transport() {
         aria-label={playing() ? 'Pause' : 'Play'}
         onClick={() => playerStore.toggle()}
       >
-        <Show when={playing()} fallback={<PlayIcon size={44} />}>
-          <PauseIcon size={44} />
-        </Show>
+        <PlayPause playing={playing()} size={42} />
       </button>
       <button class={skip} disabled={!hasTrack() || !hasNext()} aria-label="Next" onClick={() => playerStore.next(false)}>
         <ForwardIcon size={40} />
@@ -108,7 +109,7 @@ function Transport() {
         onClick={() => playerStore.cycleRepeat()}
       >
         <Show when={playerStore.repeat === 2} fallback={<RepeatIcon size={30} />}>
-          <RepeatOneIcon size={30} />
+          <RepeatOneIcon size={30} class="vy-repeat-one" />
         </Show>
       </button>
     </div>
@@ -197,10 +198,12 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
   // The playing song's motion artwork, once it is on screen: the backdrop frosts a copy of it.
   const [motionVideo, setMotionVideo] = createSignal<HTMLVideoElement | null>(null);
   const [mvReady, setMvReady] = createSignal(false);
+  const [cinemaLyrics, setCinemaLyrics] = createSignal(true);
   const tint = useSongTint();
 
   let close!: HTMLButtonElement;
   let rootRef!: HTMLDivElement;
+  let posterRef: HTMLDivElement | undefined;
   let motion: Animation | null = null;
   let dragStartY: number | null = null;
   let dragged = false;
@@ -250,6 +253,24 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
     const from: Keyframe = motion ? snapshot() : { transform: 'translate3d(0, 5%, 0) scale(0.972)', opacity: 0 };
     rootRef.style.pointerEvents = '';
     const animation = run([from, { transform: 'translate3d(0,0,0) scale(1)', opacity: 1 }], ENTER_MS, EASE_IN);
+
+    const flipFrom = takePosterFlipRect();
+    if (flipFrom && posterRef?.isConnected && !reducedMotion()) {
+      const dest = posterRef.getBoundingClientRect();
+      if (dest.width > 0 && dest.height > 0) {
+        const dx = flipFrom.left + flipFrom.width / 2 - (dest.left + dest.width / 2);
+        const dy = flipFrom.top + flipFrom.height / 2 - (dest.top + dest.height / 2);
+        const scale = flipFrom.width / dest.width;
+        posterRef.animate(
+          [
+            { transform: `translate3d(${dx}px, ${dy}px, 0) scale(${scale})` },
+            { transform: 'translate3d(0, 0, 0) scale(1)' },
+          ],
+          { duration: 420, easing: 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'both' },
+        );
+      }
+    }
+
     setSettled(false);
     animation.finished.then(
       () => {
@@ -355,6 +376,10 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
       // Let a menu or the command palette consume its own Escape first.
       if (document.querySelector('[role="menu"], .command-palette')) return;
       event.preventDefault();
+      if (artModeStore.cinema) {
+        exitCinema();
+        return;
+      }
       dismiss();
     };
     window.addEventListener('keydown', onKeyDown);
@@ -372,13 +397,59 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
   });
 
   createEffect(
-    on([() => playerStore.current?.id, () => artModeStore.mode], () => {
+    on([() => playerStore.current?.id, () => playerStore.current?.originalVideoSound, () => artModeStore.mode], ([trackId, originalVideoSound, mode]) => {
       setMvReady(false);
+      if (artModeStore.cinemaVideoForTrack && artModeStore.cinemaVideoForTrack.trackId !== trackId) {
+        artModeStore.setCinemaVideo('', null);
+      }
+      const directVideo = Boolean(originalVideoSound || (trackId && artModeStore.cinemaVideoForTrack?.trackId === trackId));
+      if (directVideo && mode !== 'mv') {
+        artModeStore.setMode('mv');
+        return;
+      }
+      if (mode !== 'mv' && artModeStore.cinema) {
+        artModeStore.setCinema(false);
+      }
     }),
   );
 
+  // Directional track slide on skip next / prev
+  createEffect(
+    on(
+      () => playerStore.current?.id,
+      () => {
+        const dir = getTrackDirection();
+        if (!dir || !posterRef?.isConnected || reducedMotion()) return;
+        const s = getComputedStyle(document.documentElement).getPropertyValue('--spring-soft').trim();
+        const springSoft = s.startsWith('linear(') ? s : 'cubic-bezier(0.22, 1, 0.36, 1)';
+        posterRef.animate(
+          [
+            { opacity: 0.35, transform: `translate3d(${28 * dir}px, 0, 0) scale(0.97)` },
+            { opacity: 1, transform: 'none' },
+          ],
+          { duration: 340, easing: springSoft, fill: 'both' },
+        );
+      },
+      { defer: true },
+    ),
+  );
+
+  const finePointer = () => matchMedia?.('(hover: hover) and (pointer: fine)').matches ?? false;
+  const onPosterPointerMove = (e: PointerEvent & { currentTarget: HTMLDivElement }) => {
+    if (!finePointer() || reducedMotion() || (artModeStore.mode === 'mv' && mvReady())) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const nx = ((e.clientX - r.left) / r.width - 0.5) * 2;
+    const ny = ((e.clientY - r.top) / r.height - 0.5) * 2;
+    e.currentTarget.style.transform = `perspective(1200px) rotateX(${(-ny * 2.4).toFixed(2)}deg) rotateY(${(nx * 2.4).toFixed(2)}deg)`;
+  };
+  const onPosterPointerLeave = (e: PointerEvent & { currentTarget: HTMLDivElement }) => {
+    e.currentTarget.style.transform = '';
+  };
+
   const toggleBrowserFullScreen = () => {
     if (document.fullscreenElement) {
+      enteredBrowserFullScreen = false;
       void document.exitFullscreen();
     } else {
       // The whole page, not this overlay: menus portal to <body> and must stay visible.
@@ -386,6 +457,24 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
         () => (enteredBrowserFullScreen = true),
         () => undefined,
       );
+    }
+  };
+
+  const enterCinema = () => {
+    artModeStore.setCinema(true);
+    if (document.fullscreenEnabled && !document.fullscreenElement) {
+      void document.documentElement.requestFullscreen().then(
+        () => (enteredBrowserFullScreen = true),
+        () => undefined,
+      );
+    }
+  };
+
+  const exitCinema = () => {
+    artModeStore.setCinema(false);
+    if (document.fullscreenElement) {
+      enteredBrowserFullScreen = false;
+      void document.exitFullscreen().catch(() => undefined);
     }
   };
 
@@ -436,22 +525,39 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
         const alternateThumb = () => catalogArtwork.data?.thumb;
         const originalIsVideoThumbnail = () => /(?:^|\/\/)(?:i\d*\.)?ytimg\.com\//i.test(current().thumb || '');
         const isValidArt = (url?: string | null) => !!url && !/(?:^|\/\/)(?:i\d*\.)?ytimg\.com\//i.test(url);
-        const artworkTrack = () => (originalIsVideoThumbnail() && isValidArt(alternateThumb()) ? { ...current(), thumb: alternateThumb()! } : current());
+        const artworkTrack = () =>
+          !current().originalVideoSound && originalIsVideoThumbnail() && isValidArt(alternateThumb())
+            ? { ...current(), thumb: alternateThumb()! }
+            : current();
         const poster = () => posterCandidates(artworkTrack());
         const showLyrics = () => panel() === 'lyrics';
         const showQueue = () => panel() === 'queue';
+        const directVideoId = () =>
+          artModeStore.cinemaVideoForTrack?.trackId === current().id
+            ? artModeStore.cinemaVideoForTrack.videoId
+            : current().originalVideoSound
+              ? current().id
+              : null;
+        const isDirectVideo = () => Boolean(directVideoId() || current().originalVideoSound);
+        const cinema = () => artModeStore.cinema && artModeStore.mode === 'mv';
         const column = () => showLyrics() || showQueue();
         const isMvActive = createMemo(() => artModeStore.mode === 'mv' && mvReady());
 
-        // Smoothly expands to the right into 16:9 widescreen when Official Video is ready.
+        // Extended balanced sizing: yields comfortable space when Lyrics/Queue column is open so letters never shrink.
         const stageWidth = createMemo(() =>
           isMvActive()
-            ? 'min(48vw, calc((100dvh - 220px) * 16 / 9), 740px)'
-            : 'min(42vw, calc(100dvh - 160px), 640px)',
+            ? column()
+              ? 'min(44vw, calc((100dvh - 180px) * 16 / 9), 740px)'
+              : 'min(54vw, calc((100dvh - 150px) * 16 / 9), 920px)'
+            : column()
+              ? 'min(40vw, calc(100dvh - 150px), 660px)'
+              : 'min(46vw, calc(100dvh - 130px), 780px)',
         );
         const stageHeight = createMemo(() =>
           isMvActive()
-            ? 'calc(min(48vw, calc((100dvh - 220px) * 16 / 9), 740px) * 9 / 16)'
+            ? column()
+              ? 'calc(min(44vw, calc((100dvh - 180px) * 16 / 9), 740px) * 9 / 16)'
+              : 'calc(min(54vw, calc((100dvh - 150px) * 16 / 9), 920px) * 9 / 16)'
             : stageWidth(),
         );
 
@@ -519,22 +625,137 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
             >
               <span />
             </button>
-            <Show when={document.fullscreenEnabled}>
+            <Show when={document.fullscreenEnabled && !cinema()}>
               <button
                 class={`${chrome} ${fades} top-4 right-5`}
                 data-glint
                 aria-label={browserFullScreen() ? 'Exit full screen' : 'Enter full screen'}
                 onClick={toggleBrowserFullScreen}
               >
-                <Show when={browserFullScreen()} fallback={<Maximize size={17} />}>
-                  <Minimize size={17} />
+                <Show when={browserFullScreen()} fallback={<Icon of={Maximize} size={18} />}>
+                  <Icon of={Minimize} size={18} />
                 </Show>
               </button>
             </Show>
 
-            {/* Master stage layout: Locked left column with zero jitter on lyrics/art toggle */}
+            <Show when={cinema()}>
+              <div
+                class="fixed inset-0 z-10 overflow-hidden bg-black animate-fade-in"
+                onClick={() => playerStore.toggle()}
+                onDblClick={exitCinema}
+              >
+                <Show when={!mvReady() && poster()[0]}>
+                  <img
+                    src={poster()[0]}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    class="pointer-events-none absolute inset-0 size-full object-cover opacity-55 blur-md scale-105"
+                  />
+                </Show>
+                <OfficialMvPlayer
+                  track={current()}
+                  videoIdOverride={directVideoId()}
+                  onReady={setMvReady}
+                  onVideo={setMotionVideo}
+                  class="relative z-[1] size-full"
+                />
+
+                {/* Top Cinema corner: translucent icon-only exit button */}
+                <button
+                  type="button"
+                  class={`fs-chip pointer-events-auto absolute top-5 right-5 z-20 ${fades}`}
+                  data-glint
+                  aria-label="Exit Cinema"
+                  title="Exit Cinema"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    exitCinema();
+                  }}
+                >
+                  <Icon of={Minimize2} size={18} />
+                </button>
+
+                {/* Bottom Cinema overlay: persistent lyrics right above the full-width seek bar + auto-hiding HUD */}
+                <div class="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col">
+                  {/* Gradient scrim only shows when HUD is active so idle Cinema stays unobstructed */}
+                  <div class={`pointer-events-none absolute inset-0 -z-1 bg-gradient-to-t from-black/90 via-black/58 to-transparent ${fades}`} />
+
+                  {/* One-line synced lyrics: stays visible just above seekbar even in idle mode */}
+                  <Show when={cinemaLyrics()}>
+                    <div
+                      class="w-full px-6 sm:px-10 pt-10 pb-2 flex justify-center text-center [text-shadow:0_2px_18px_rgba(0,0,0,0.95),0_0_28px_rgba(0,0,0,0.75)] transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                      classList={{ 'translate-y-24': idle(), 'translate-y-0': !idle() }}
+                    >
+                      <div class="w-full max-w-[1000px]">
+                        <LyricPreview />
+                      </div>
+                    </div>
+                  </Show>
+
+                  {/* Fading HUD controls: Title, Favorite & Lyrics toggle (no 3-dot), full-width seekbar, Transport */}
+                  <div
+                    class={`pointer-events-auto w-full px-6 sm:px-10 pt-1 pb-6 ${fades}`}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div class="flex w-full flex-col gap-3">
+                      <div class="flex items-end justify-between gap-4">
+                        <div class="min-w-0 flex-1">
+                          <h2 class="flex min-w-0 items-center gap-2 text-[clamp(20px,2.2vw,30px)] leading-[1.15] font-bold tracking-[-0.03em] [font-family:var(--font-family)]">
+                            <SongTitle
+                              title={current().title}
+                              href={current().albumId ? albumHref(current().albumId) : (current().album ? `/search?q=${encodeURIComponent(current().album)}&filter=albums` : undefined)}
+                              onClick={() => {
+                                exitCinema();
+                                playerStore.setFullscreen(false);
+                              }}
+                              class="flex-1"
+                            />
+                            <Show when={current().explicit}>
+                              <ExplicitBadge size={14} />
+                            </Show>
+                          </h2>
+                          <Marquee
+                            class="mt-0.5 text-[14px] font-medium text-white/80 [font-family:var(--font-family)]"
+                            render={() => <Credits />}
+                          />
+                        </div>
+                        <div class="flex items-center gap-2">
+                          <FavoriteButton track={current()} class="fs-chip flex-none !size-9" size={18} />
+                          <button
+                            type="button"
+                            class="fs-chip flex-none !size-9 aria-pressed:text-white"
+                            data-glint
+                            aria-label={cinemaLyrics() ? 'Hide lyrics' : 'Show lyrics'}
+                            aria-pressed={cinemaLyrics()}
+                            title={cinemaLyrics() ? 'Hide lyrics' : 'Show lyrics'}
+                            onClick={() => setCinemaLyrics((v) => !v)}
+                          >
+                            <Show when={cinemaLyrics()} fallback={<LyricsIcon size={18} />}>
+                              <LyricsActiveIcon size={18} class="vy-lyrics-active" />
+                            </Show>
+                          </button>
+                        </div>
+                      </div>
+                      <Scrubber cinema />
+                      <div class="flex items-center justify-between gap-4">
+                        <div class="w-40 max-sm:hidden">
+                          <ArtVolume />
+                        </div>
+                        <div class="flex-1">
+                          <Transport />
+                        </div>
+                        <div class="w-40 max-sm:hidden" />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </Show>
+
+            {/* Master stage layout: Extended across viewport cleanly */}
+            <Show when={!cinema()}>
             <div
-              class={`fs-lyrics grid h-full items-center justify-center py-16 max-md:px-6 max-md:pb-18 gap-x-[clamp(36px,5vw,84px)] pl-[clamp(28px,4.5vw,88px)] pr-[clamp(20px,3.5vw,68px)] ${
+              class={`fs-lyrics grid h-full w-full items-center py-12 max-md:px-6 max-md:pb-18 gap-x-[clamp(36px,4.5vw,84px)] px-[clamp(32px,5vw,92px)] ${
                 showLyrics()
                   ? 'max-md:grid-cols-[minmax(0,1fr)] max-md:grid-rows-[minmax(0,1fr)_auto] max-md:items-stretch max-md:gap-y-4'
                   : 'max-md:grid-cols-[minmax(0,1fr)] max-md:grid-rows-[auto_minmax(0,1fr)] max-md:items-stretch max-md:gap-y-4'
@@ -554,13 +775,20 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
               >
                 {/* Apple-grade squarish card with subtle curve, morphing smoothly into 16:9 only once MV is playing & ready */}
                 <div
+                  ref={posterRef}
                   class={`fs-poster group/poster relative rounded-[12px] overflow-hidden bg-black/50 shadow-[0_28px_70px_rgba(0,0,0,0.85)] border border-white/14 transition-[width,height,transform,opacity] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer select-none group-data-[idle=true]:scale-[0.98]${playerStore.playing || playerStore.loading ? '' : ' scale-[0.94]'}`}
                   style={{
                     width: stageWidth(),
                     height: stageHeight(),
                     'max-width': '100%',
                   }}
+                  onPointerMove={onPosterPointerMove}
+                  onPointerLeave={onPosterPointerLeave}
                   onClick={() => {
+                    if (isDirectVideo()) {
+                      if (mvReady()) enterCinema();
+                      return;
+                    }
                     artModeStore.cycle();
                   }}
                 >
@@ -590,12 +818,33 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
                     </Show>
 
                     {/* Layer 3: Official Music Video (starts only after audio is ready, then expands smoothly) */}
-                    <Show when={artModeStore.mode === 'mv' && settled() && !playerStore.loading}>
+                    <Show when={artModeStore.mode === 'mv' && settled() && !playerStore.loading && !cinema()}>
                       <div
                         class="absolute inset-0 size-full overflow-hidden rounded-[12px] z-10 transition-opacity duration-500 ease-out"
                         classList={{ 'opacity-100 pointer-events-auto': isMvActive(), 'opacity-0 pointer-events-none': !isMvActive() }}
                       >
-                        <OfficialMvPlayer track={current()} onReady={setMvReady} onVideo={setMotionVideo} class="rounded-[12px]" />
+                        <OfficialMvPlayer
+                          track={current()}
+                          videoIdOverride={directVideoId()}
+                          onReady={setMvReady}
+                          onVideo={setMotionVideo}
+                          class="rounded-[12px]"
+                        />
+                        <Show when={isMvActive()}>
+                          <button
+                            type="button"
+                            class="fs-chip absolute right-3 bottom-3 z-20 opacity-0 scale-90 transition-all duration-200 group-hover/poster:opacity-100 group-hover/poster:scale-100 focus-visible:opacity-100 focus-visible:scale-100 active:scale-90"
+                            data-glint
+                            aria-label="Expand video"
+                            title="Expand video"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              enterCinema();
+                            }}
+                          >
+                            <Icon of={Maximize2} size={18} />
+                          </button>
+                        </Show>
                       </div>
                     </Show>
                   </div>
@@ -684,7 +933,7 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
 
               <Show when={lyricsEverOpened() || showLyrics()}>
                 <section
-                  class="-my-16 flex min-h-0 min-w-0 self-stretch max-md:my-0 transition-opacity duration-300"
+                  class="-my-12 flex min-h-0 min-w-0 self-stretch max-md:my-0 transition-opacity duration-300"
                   classList={{
                     'animate-fade-in': showLyrics(),
                     hidden: !showLyrics(),
@@ -701,26 +950,25 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
               </Show>
             </div>
 
-            <button
-              class={`${chrome} ${fades} bottom-5 left-5 aria-pressed:text-primary`}
-              data-glint
-              aria-label="Lyrics"
-              aria-pressed={showLyrics()}
-              onClick={() => togglePanel('lyrics')}
-            >
-              <Show when={showLyrics()} fallback={<LyricsIcon size={18} />}>
-                <LyricsActiveIcon size={18} />
-              </Show>
-            </button>
-
-            {/* Three dots, bottom right: the background (static / motion / video) and the Up Next list live inside. */}
-            <div class={`absolute right-5 bottom-5 z-1 ${fades}`}>
+            <div class={`absolute right-5 bottom-5 z-1 flex items-center gap-2.5 ${fades}`}>
+              <button
+                class={`${chrome.replace('absolute z-1', '')} aria-pressed:text-primary`}
+                data-glint
+                aria-label="Lyrics"
+                aria-pressed={showLyrics()}
+                onClick={() => togglePanel('lyrics')}
+              >
+                <Show when={showLyrics()} fallback={<LyricsIcon size={18} />}>
+                  <LyricsActiveIcon size={18} class="vy-lyrics-active" />
+                </Show>
+              </button>
               <PlayerMenu
                 class={`${chrome.replace('absolute z-1', '')}`}
                 showVolume={false}
                 upNext={{ active: () => showQueue(), toggle: () => togglePanel('queue') }}
               />
             </div>
+            </Show>
           </div>
         );
       }}

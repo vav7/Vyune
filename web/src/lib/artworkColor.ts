@@ -78,8 +78,8 @@ function deepTone(r: number, g: number, b: number): string {
     hue *= 60;
   }
   const rawSat = chroma === 0 ? 0 : chroma / (1 - Math.abs(2 * l - 1));
-  const sat = Math.min(0.9, rawSat * 1.2 + 0.12);
-  const light = Math.min(0.34, Math.max(0.16, l * 0.7));
+  const sat = rawSat < 0.05 ? rawSat : Math.min(0.98, rawSat * 1.45 + 0.16);
+  const light = Math.min(0.46, Math.max(0.22, l * 0.85));
   const c = (1 - Math.abs(2 * light - 1)) * sat;
   const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
   const m = light - c / 2;
@@ -169,11 +169,12 @@ async function measure(url: string): Promise<ArtworkColor> {
     hue *= 60;
   }
   const rawSat = chroma === 0 ? 0 : chroma / (1 - Math.abs(2 * lightness - 1));
-  // Greys stay grey; colours gain a touch so a deep tone still reads as the poster's.
-  const sat = rawSat < 0.06 ? rawSat : Math.min(0.88, rawSat * 1.15 + 0.08);
-  // Deep but alive: a colourful poster keeps its hue at a rich mid-dark; a pale
-  // one is brought down to the same depth rather than left to glare.
-  const light = Math.min(0.3, Math.max(0.13, lightness * 0.62));
+  if (rawSat < 0.08) {
+    return { background: 'rgb(20, 20, 20)', dark: true, lum: lightness, palette: palette.length ? palette : undefined };
+  }
+  // Rich, vivid edge tones that shine cleanly through frosted glass without bluish-grey wash.
+  const sat = Math.min(0.95, rawSat * 1.42 + 0.14);
+  const light = Math.min(0.42, Math.max(0.18, lightness * 0.78));
   const c = (1 - Math.abs(2 * light - 1)) * sat;
   const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
   const m = light - c / 2;
@@ -249,11 +250,27 @@ export function prewarmArtworkColor(url: string | null | undefined) {
   void measureOnce(url).catch(() => undefined);
 }
 
-/** The colour the player showed last: what it fades *from*, never a default blue. */
-let lastShown: ArtworkColor | null = null;
+/** The colour the player showed last: what it fades *from*, never a default black. */
+const LAST_KEY = 'vy_last_ambient_v1';
+let lastShown: ArtworkColor | null = (() => {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(LAST_KEY) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ArtworkColor;
+    return parsed?.background ? parsed : null;
+  } catch {
+    return null;
+  }
+})();
 export const lastArtworkColor = () => lastShown;
 export const rememberArtworkColor = (color: ArtworkColor | null) => {
-  if (color) lastShown = color;
+  if (!color) return;
+  lastShown = color;
+  try {
+    localStorage.setItem(LAST_KEY, JSON.stringify({ background: color.background, dark: color.dark, lum: color.lum, palette: color.palette }));
+  } catch {
+    // storage can be unavailable
+  }
 };
 
 /** The colour of a picture if it is already known, read synchronously. */
