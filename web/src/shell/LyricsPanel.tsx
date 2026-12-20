@@ -18,7 +18,7 @@ import { api } from '@/lib/api';
 import { queryClient } from '@/lib/queryClient';
 import type { LyricsLine, LyricsResult } from '@/lib/types';
 import { audio, playerStore } from '@/store/player';
-import { lyricsStore, type LyricsPick } from '@/store/lyrics';
+import { lyricsOffsetKey, lyricsStore, type LyricsPick } from '@/store/lyrics';
 // am-lyrics is loaded on first use: it stays out of the initial bundle.
 const AmLyricsView = lazy(() => import('./AmLyricsView').then((m) => ({ default: m.AmLyricsView })));
 
@@ -401,6 +401,17 @@ export function useLyricsResult() {
       api.lyrics(current()!, { source: only() ?? undefined, refresh: forceRefresh() }, signal),
   }));
 
+
+  // Sync active manual offset to this exact (song, provider) pair; defaults to 0 for any unsaved song/provider.
+  createEffect(() => {
+    const songKey = key();
+    const activeSource =
+      (query.data?.status === 'ok' ? query.data.primary?.source : null) ||
+      only() ||
+      null;
+    const nextKey = lyricsOffsetKey(songKey, activeSource);
+    lyricsStore.activateOffsetKey(nextKey);
+  });
 
   // The server answers with its first sheet and keeps hunting for word timing behind it
   // (`upgrading: true`). Poll its cache every second until it says the hunt is over; the better sheet

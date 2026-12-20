@@ -27,12 +27,12 @@ const warm = (t: Track | null | undefined) => {
 export function useWarmLyrics() {
   createEffect(() => warm(playerStore.current));
   createEffect(() => warm(playerStore.nextTrack()));
-  // Reset any manual lyrics timing offset when switching to another song.
+  // Reset active offset immediately when switching songs; useLyricsResult restores any saved offset for the new song + provider.
   createEffect(
     on(
       () => playerStore.current?.id,
       () => {
-        if (lyricsStore.syncOffsetMs !== 0) lyricsStore.setSyncOffset(0);
+        lyricsStore.activateOffsetKey('');
       },
       { defer: true },
     ),
