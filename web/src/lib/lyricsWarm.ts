@@ -1,6 +1,7 @@
-import { createEffect } from 'solid-js';
+import { createEffect, on } from 'solid-js';
 import { api } from '@/lib/api';
 import { queryClient } from '@/lib/queryClient';
+import { lyricsStore } from '@/store/lyrics';
 import { playerStore } from '@/store/player';
 import type { Track } from '@/lib/types';
 
@@ -26,4 +27,14 @@ const warm = (t: Track | null | undefined) => {
 export function useWarmLyrics() {
   createEffect(() => warm(playerStore.current));
   createEffect(() => warm(playerStore.nextTrack()));
+  // Reset any manual lyrics timing offset when switching to another song.
+  createEffect(
+    on(
+      () => playerStore.current?.id,
+      () => {
+        if (lyricsStore.syncOffsetMs !== 0) lyricsStore.setSyncOffset(0);
+      },
+      { defer: true },
+    ),
+  );
 }

@@ -15,6 +15,11 @@ const OFFSET_KEY = 'vyune-lyrics-offset';
 const TRANS_KEY = 'vyune-lyrics-translation';
 const ROMAN_KEY = 'vyune-lyrics-romanization';
 
+// Clear any legacy global offset saved before offsets became per-song only.
+try {
+  localStorage.removeItem(OFFSET_KEY);
+} catch {}
+
 export interface LyricsStore {
   /** The picks, keyed by song identity. */
   picks: Record<string, LyricsPick>;
@@ -35,7 +40,7 @@ export interface LyricsStore {
  */
 export const [lyricsStore, setLyricsStore] = createStore<LyricsStore>({
   picks: readLS<Record<string, LyricsPick>>(KEY, {}),
-  syncOffsetMs: readLS<number>(OFFSET_KEY, 0),
+  syncOffsetMs: 0,
   showTranslation: readLS<boolean>(TRANS_KEY, false),
   showRomanization: readLS<boolean>(ROMAN_KEY, false),
 
@@ -48,7 +53,6 @@ export const [lyricsStore, setLyricsStore] = createStore<LyricsStore>({
 
   setSyncOffset: (offset) => {
     setLyricsStore('syncOffsetMs', offset);
-    writeLS(OFFSET_KEY, offset);
   },
 
   setShowTranslation: (on) => {
