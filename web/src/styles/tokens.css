@@ -195,22 +195,22 @@
     --glassMaterialBackground: rgba(12, 12, 14, 0.56);
     --glassMaterialShadowColor: #0000005a;
     --glassMaterialInnerStroke: #ffffff;
-    --glassMaterialInnerStrokeAlpha: 0.10;
-    --glassMaterialBackdropFilter: saturate(180%) blur(20px);
+    --glassMaterialInnerStrokeAlpha: 0.14;
+    --glassMaterialBackdropFilter: saturate(200%) blur(22px);
 
     /* ---- Vyune Liquid Glass: crystal-clear neutral Apple translucency (zero bluish-slate haze) ---- */
     --vy-glass-blur: 32px;
-    --vy-glass-sat: 1.9;
+    --vy-glass-sat: 2.1;
 
     /* tier bodies (neutral clear translucent dark glass + bright specular top edge) */
-    --vy-glass-thin:    rgba(255, 255, 255, 0.11); /* chips, hover discs, tooltips   */
-    --vy-glass-regular: rgba(20, 20, 20, 0.48);    /* menus, popovers, player pill   */
-    --vy-glass-thick:   rgba(14, 14, 14, 0.64);    /* sidebar, sheets, side panel    */
+    --vy-glass-thin:    rgba(255, 255, 255, 0.12); /* chips, hover discs, tooltips   */
+    --vy-glass-regular: rgba(18, 18, 20, 0.46);    /* menus, popovers, player pill   */
+    --vy-glass-thick:   rgba(12, 12, 14, 0.62);    /* sidebar, sheets, side panel    */
 
     /* optics */
-    --vy-glass-rim-light: rgba(255, 255, 255, 0.42);
-    --vy-glass-rim-dark:  rgba(0, 0, 0, 0.22);
-    --vy-glass-toplight:  rgba(255, 255, 255, 0.28);
+    --vy-glass-rim-light: rgba(255, 255, 255, 0.48);
+    --vy-glass-rim-dark:  rgba(0, 0, 0, 0.24);
+    --vy-glass-toplight:  rgba(255, 255, 255, 0.36);
     --vy-glass-tint: transparent;                  /* set per-surface from artwork */
     --vy-glass-tint-amount: 16%;
 
@@ -228,7 +228,7 @@
     --shelfBG: rgba(255, 255, 255, 0.04);
     --cardBG: rgba(255, 255, 255, 0.06);
     --cardBG-hover: rgba(255, 255, 255, 0.12);
-    --cardStroke: rgba(255, 255, 255, 0.09);
+    --cardStroke: rgba(255, 255, 255, 0.12);
     --opaqueShelfBG: #141416;
     --footerBg: transparent;
     --lockupHoverBGColor: rgba(0, 0, 0, 0.45);
