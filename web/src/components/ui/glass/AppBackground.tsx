@@ -54,9 +54,10 @@ export function AppBackground() {
         {(url) => (
           <ImageFrost
             src={url()}
-            dim={(pageArtStore.lum ?? 0) > 0.6 ? 0.44 : 0.32}
+            dim={(pageArtStore.lum ?? 0) > 0.6 ? 0.42 : 0.28}
             palette={pageArtStore.palette ?? undefined}
-            class="opacity-85 transition-opacity duration-700"
+            fadeMs={2800}
+            class="opacity-90 transition-opacity duration-[2200ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
           />
         )}
       </Show>

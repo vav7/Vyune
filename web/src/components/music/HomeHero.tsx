@@ -10,7 +10,7 @@ import { prewarmArtworkColor } from '@/lib/artworkColor';
 import type { Track } from '@/lib/types';
 
 const SLIDES = 8;
-const SLIDE_MS = 7_000;
+const SLIDE_MS = 22_000;
 
 /**
  * Times-Square-grade hero: a cinematic rotating stage of the day's biggest songs.
