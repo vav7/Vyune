@@ -190,6 +190,7 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
   const location = useLocation();
   const openedAt = location.pathname;
   const [panel, setPanel] = createSignal<'lyrics' | 'queue' | null>(null);
+  const showLyricsState = () => panel() === 'lyrics';
   const browserFullScreen = useBrowserFullScreen();
   const [idle, setIdle] = createSignal(false);
   // True once the sheet has finished arriving: the heavy extras (the motion
@@ -437,14 +438,17 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
 
   const finePointer = () => matchMedia?.('(hover: hover) and (pointer: fine)').matches ?? false;
   const onPosterPointerMove = (e: PointerEvent & { currentTarget: HTMLDivElement }) => {
-    if (!finePointer() || reducedMotion() || (artModeStore.mode === 'mv' && mvReady())) return;
+    if (!finePointer() || reducedMotion() || (artModeStore.mode === 'mv' && mvReady() && !showLyricsState())) return;
     const r = e.currentTarget.getBoundingClientRect();
     if (!r.width || !r.height) return;
-    const nx = ((e.clientX - r.left) / r.width - 0.5) * 2;
-    const ny = ((e.clientY - r.top) / r.height - 0.5) * 2;
-    e.currentTarget.style.transform = `perspective(1200px) rotateX(${(-ny * 2.4).toFixed(2)}deg) rotateY(${(nx * 2.4).toFixed(2)}deg)`;
+    const nx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width - 0.5) * 2));
+    const ny = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height - 0.5) * 2));
+    e.currentTarget.style.transformOrigin = 'center center';
+    e.currentTarget.style.transitionDuration = '90ms';
+    e.currentTarget.style.transform = `perspective(900px) rotateX(${(-ny * 8.5).toFixed(2)}deg) rotateY(${(nx * 8.5).toFixed(2)}deg) translate3d(${(nx * 7).toFixed(1)}px, ${(ny * 7).toFixed(1)}px, 16px) scale(1.025)`;
   };
   const onPosterPointerLeave = (e: PointerEvent & { currentTarget: HTMLDivElement }) => {
+    e.currentTarget.style.transitionDuration = '';
     e.currentTarget.style.transform = '';
   };
 
@@ -676,18 +680,20 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
               </button>
             </Show>
 
-            {/* One persistent OfficialMvPlayer layer: smoothly morphs between stage rect and full cinematic mode without reloading or flashing artwork */}
+            {/* One persistent OfficialMvPlayer layer: smoothly morphs between stage rect, translucent Lyrics-mode MV backdrop, and full cinematic mode without reloading or flashing artwork */}
             <Show when={artModeStore.mode === 'mv' && settled() && !playerStore.loading}>
               <div
-                class={`fixed z-20 overflow-hidden bg-black transition-[top,left,width,height,border-radius,opacity,box-shadow] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[top,left,width,height,border-radius] ${
+                class={`fixed overflow-hidden bg-black transition-[top,left,width,height,border-radius,opacity,box-shadow] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[top,left,width,height,border-radius] ${
                   cinema()
-                    ? 'top-0 left-0 h-dvh w-screen rounded-none shadow-none cursor-pointer'
-                    : isMvActive()
-                      ? 'rounded-[12px] shadow-[0_28px_70px_rgba(0,0,0,0.85)] cursor-pointer opacity-100 pointer-events-auto group/mv'
-                      : 'rounded-[12px] opacity-0 pointer-events-none'
+                    ? 'z-20 top-0 left-0 h-dvh w-screen rounded-none shadow-none cursor-pointer'
+                    : showLyrics() && isMvActive()
+                      ? 'z-0 top-0 left-0 h-dvh w-screen rounded-none shadow-none opacity-100 pointer-events-none'
+                      : isMvActive()
+                        ? 'z-20 rounded-[12px] shadow-[0_28px_70px_rgba(0,0,0,0.85)] cursor-pointer opacity-100 pointer-events-auto group/mv'
+                        : 'z-20 rounded-[12px] opacity-0 pointer-events-none'
                 }`}
                 style={
-                  cinema()
+                  cinema() || (showLyrics() && isMvActive())
                     ? { top: '0px', left: '0px', width: '100vw', height: '100dvh', 'border-radius': '0px' }
                     : stageRect()
                       ? {
@@ -704,6 +710,7 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
                     playerStore.toggle();
                     return;
                   }
+                  if (showLyrics()) return;
                   if (isDirectVideo()) {
                     if (mvReady()) enterCinema();
                     return;
@@ -721,7 +728,11 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
                   onVideo={setMotionVideo}
                   class="relative z-[1] size-full"
                 />
-                <Show when={!cinema() && isMvActive()}>
+                {/* Smooth Apple liquid-glass frosted veil in Lyrics mode — zero grain, GPU-composited */}
+                <Show when={showLyrics() && isMvActive() && !cinema()}>
+                  <div class="pointer-events-none absolute inset-0 z-[2] bg-black/48 backdrop-blur-[20px] backdrop-saturate-[1.55] transition-opacity duration-500" />
+                </Show>
+                <Show when={!cinema() && !showLyrics() && isMvActive()}>
                   <button
                     type="button"
                     class="fs-chip absolute right-3 bottom-3 z-20 opacity-0 scale-90 transition-all duration-200 group-hover/mv:opacity-100 group-hover/mv:scale-100 focus-visible:opacity-100 focus-visible:scale-100 active:scale-90"
@@ -842,7 +853,7 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
 
             {/* Master stage layout: stays mounted during Cinema so the persistent MV layer squishes back cleanly without remounting */}
             <div
-              class={`fs-lyrics grid h-full w-full items-center py-12 max-md:px-6 max-md:pb-18 gap-x-[clamp(36px,4.5vw,84px)] px-[clamp(32px,5vw,92px)] transition-opacity duration-300 ${
+              class={`fs-lyrics relative z-10 grid h-full w-full items-center py-12 max-md:px-6 max-md:pb-18 gap-x-[clamp(36px,4.5vw,84px)] px-[clamp(32px,5vw,92px)] transition-opacity duration-300 ${
                 cinema() ? 'opacity-0 pointer-events-none' : 'opacity-100'
               } ${
                 showLyrics()
@@ -882,10 +893,10 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
                   }}
                 >
                   <div class="absolute inset-0 size-full">
-                    {/* Base Layer: High-Res Album Artwork */}
+                    {/* Base Layer: High-Res Album Artwork (stays visible over MV backdrop in Lyrics mode) */}
                     <div
                       class="absolute inset-0 size-full transition-opacity duration-500 ease-out"
-                      classList={{ 'opacity-100': !isMvActive(), 'opacity-0': isMvActive() }}
+                      classList={{ 'opacity-100': !isMvActive() || showLyrics(), 'opacity-0': isMvActive() && !showLyrics() }}
                     >
                       <Show when={poster()[0]}>
                         <Artwork

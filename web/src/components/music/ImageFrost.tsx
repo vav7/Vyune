@@ -46,12 +46,12 @@ function FrostLayer(props: { url: string }) {
 
   return (
     <img
-      src={proxiedImg(artworkForPaint(props.url, 320))}
+      src={proxiedImg(artworkForPaint(props.url, 480))}
       alt=""
       aria-hidden="true"
       decoding="async"
       onLoad={() => setReady(true)}
-      class={`pointer-events-none absolute inset-0 size-full scale-[1.28] object-cover transition-opacity duration-350 ease-out will-change-[opacity] [filter:saturate(1.75)_brightness(1.06)_blur(76px)] [transform:translate3d(0,0,0)_scale(1.28)] ${ready() ? 'opacity-100' : 'opacity-0'}`}
+      class={`pointer-events-none absolute inset-0 size-full scale-[1.24] object-cover transition-opacity duration-350 ease-out will-change-[opacity] [filter:saturate(1.22)_brightness(1.02)_blur(52px)] [transform:translate3d(0,0,0)_scale(1.24)] ${ready() ? 'opacity-100' : 'opacity-0'}`}
     />
   );
 }

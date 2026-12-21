@@ -84,7 +84,8 @@ export function OfficialMvPlayer(props: {
     const el = videoEl;
     if (!el || !el.src) return;
 
-    const target = audio.currentTime || 0;
+    const rawTarget = audio.currentTime || 0;
+    const target = el.duration > 0 && Number.isFinite(el.duration) ? rawTarget % el.duration : rawTarget;
     const cur = el.currentTime || 0;
     const diff = target - cur;
     const drift = Math.abs(diff);
@@ -230,8 +231,14 @@ export function OfficialMvPlayer(props: {
       }}
       muted
       autoplay
+      loop
       playsinline
       preload="auto"
+      onEnded={() => {
+        if (!videoEl) return;
+        videoEl.currentTime = 0;
+        if (!audio.paused && playerStore.playing) void videoEl.play().catch(() => {});
+      }}
       class={`size-full object-cover transition-transform duration-500 ease-out ${props.class ?? ''}`}
       style={{ transform: barScale() > 1 ? `scale(${barScale().toFixed(3)})` : undefined }}
       onLoadedMetadata={() => {

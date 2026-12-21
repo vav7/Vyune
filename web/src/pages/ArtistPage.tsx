@@ -262,34 +262,36 @@ export default function ArtistPage() {
           try {
             domain = new URL(url).hostname.replace(/^www\./i, '');
           } catch {}
+          const appleTile =
+            'bg-white/[0.08] text-white/90 ring-1 ring-inset ring-white/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_4px_12px_rgba(0,0,0,0.28)] transition-colors duration-200';
           if (u.includes('youtube.com') || u.includes('youtu.be')) {
-            return { kind: 'youtube', badge: 'bg-gradient-to-br from-[#FF1F4B] to-[#C80028] text-white shadow-[0_6px_16px_rgba(255,0,51,0.42)]', label: u.includes('music.youtube') ? 'YouTube Music' : 'YouTube', domain };
+            return { kind: 'youtube', badge: `${appleTile} group-hover/link:bg-[#FF0033]/22 group-hover/link:ring-[#FF0033]/40 group-hover/link:text-white`, label: u.includes('music.youtube') ? 'YouTube Music' : 'YouTube', domain };
           }
           if (u.includes('instagram.com')) {
-            return { kind: 'instagram', badge: 'bg-gradient-to-tr from-[#FEDA75] via-[#FA7E1E] via-[#D62976] to-[#4F5BD5] text-white shadow-[0_6px_16px_rgba(214,41,118,0.42)]', label: 'Instagram', domain };
+            return { kind: 'instagram', badge: `${appleTile} group-hover/link:bg-[#E1306C]/22 group-hover/link:ring-[#E1306C]/40 group-hover/link:text-white`, label: 'Instagram', domain };
           }
           if (u.includes('x.com') || u.includes('twitter.com')) {
-            return { kind: 'x', badge: 'bg-gradient-to-br from-[#27272d] to-[#0a0a0d] text-white ring-1 ring-white/25 shadow-[0_6px_16px_rgba(0,0,0,0.5)]', label: 'X', domain };
+            return { kind: 'x', badge: `${appleTile} group-hover/link:bg-white/[0.18] group-hover/link:ring-white/[0.3] group-hover/link:text-white`, label: 'X', domain };
           }
           if (u.includes('tiktok.com')) {
-            return { kind: 'tiktok', badge: 'bg-gradient-to-br from-[#00F2EA] via-[#121216] to-[#FF0050] text-white shadow-[0_6px_16px_rgba(255,0,80,0.35)]', label: 'TikTok', domain };
+            return { kind: 'tiktok', badge: `${appleTile} group-hover/link:bg-white/[0.18] group-hover/link:ring-white/[0.3] group-hover/link:text-white`, label: 'TikTok', domain };
           }
           if (u.includes('spotify.com')) {
-            return { kind: 'spotify', badge: 'bg-gradient-to-br from-[#1ED760] to-[#119942] text-white shadow-[0_6px_16px_rgba(29,185,84,0.4)]', label: 'Spotify', domain };
+            return { kind: 'spotify', badge: `${appleTile} group-hover/link:bg-[#1DB954]/22 group-hover/link:ring-[#1DB954]/40 group-hover/link:text-white`, label: 'Spotify', domain };
           }
           if (u.includes('music.apple.com')) {
-            return { kind: 'apple', badge: 'bg-gradient-to-br from-[#FF4F64] to-[#D6002F] text-white shadow-[0_6px_16px_rgba(250,36,60,0.42)]', label: 'Apple Music', domain };
+            return { kind: 'apple', badge: `${appleTile} group-hover/link:bg-[#FA243C]/22 group-hover/link:ring-[#FA243C]/40 group-hover/link:text-white`, label: 'Apple Music', domain };
           }
           if (u.includes('facebook.com')) {
-            return { kind: 'facebook', badge: 'bg-gradient-to-br from-[#298EFF] to-[#0C5CE6] text-white shadow-[0_6px_16px_rgba(24,119,242,0.42)]', label: 'Facebook', domain };
+            return { kind: 'facebook', badge: `${appleTile} group-hover/link:bg-[#1877F2]/22 group-hover/link:ring-[#1877F2]/40 group-hover/link:text-white`, label: 'Facebook', domain };
           }
           if (u.includes('soundcloud.com')) {
-            return { kind: 'soundcloud', badge: 'bg-gradient-to-br from-[#FF7700] to-[#D94100] text-white shadow-[0_6px_16px_rgba(255,85,0,0.42)]', label: 'SoundCloud', domain };
+            return { kind: 'soundcloud', badge: `${appleTile} group-hover/link:bg-[#FF5500]/22 group-hover/link:ring-[#FF5500]/40 group-hover/link:text-white`, label: 'SoundCloud', domain };
           }
           if (u.includes('threads.net')) {
-            return { kind: 'threads', badge: 'bg-gradient-to-br from-[#222228] to-[#0b0b0e] text-white ring-1 ring-white/25 shadow-[0_6px_16px_rgba(0,0,0,0.48)]', label: 'Threads', domain };
+            return { kind: 'threads', badge: `${appleTile} group-hover/link:bg-white/[0.18] group-hover/link:ring-white/[0.3] group-hover/link:text-white`, label: 'Threads', domain };
           }
-          return { kind: 'web', badge: 'bg-gradient-to-br from-white/30 to-white/10 text-white ring-1 ring-white/25', label: label || domain || 'Official Website', domain };
+          return { kind: 'web', badge: `${appleTile} group-hover/link:bg-white/[0.16] group-hover/link:ring-white/[0.28] group-hover/link:text-white`, label: label || domain || 'Official Website', domain };
         };
 
         const cleanDescription = (artist.description || '')
@@ -574,7 +576,7 @@ export default function ArtistPage() {
                                   rel="noopener noreferrer"
                                   class="group/link vy-glass-pane flex items-center gap-3 rounded-[14px] px-3.5 py-2.5 transition-colors duration-150 hover:bg-white/[0.14]"
                                 >
-                                  <span class={`grid size-10 flex-none place-items-center rounded-[11px] shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] ${meta.badge}`}>
+                                  <span class={`grid size-9 flex-none place-items-center rounded-[11px] backdrop-blur-md ${meta.badge}`}>
                                     <SocialBrandGlyph kind={meta.kind} />
                                   </span>
                                   <span class="flex min-w-0 flex-1 flex-col">

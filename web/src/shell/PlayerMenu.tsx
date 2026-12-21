@@ -1,19 +1,19 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import { useQuery } from '@tanstack/solid-query';
-import { Check, MoreHorizontal } from 'lucide-solid';
+import { Check, Clapperboard, Disc3, MoreHorizontal, Sparkles } from 'lucide-solid';
 import { Menu, MenuHeader, MenuItem, MenuSeparator } from '@/components/Menu';
 import { Icon } from '@/components/icons/Icon';
-import { ART_MODES, artModeStore } from '@/store/artMode';
+import { ART_MODE_LABEL, ART_MODES, artModeStore, type ArtMode } from '@/store/artMode';
 import { playerStore } from '@/store/player';
 import { uiStore } from '@/store/ui';
 import { api } from '@/lib/api';
 import { isVideoThumbnail, sizedArtwork } from '@/lib/artwork';
 import { ArtVolume } from './ArtControls';
 
-const LABEL: Record<string, string> = {
-  art: 'Static Artwork (Clean & Crisp)',
-  motion: 'Apple Visualizer (Motion Art)',
-  mv: 'Music Video (YouTube 1080p)',
+const modeIcon = (mode: ArtMode) => {
+  if (mode === 'motion') return <Icon of={Sparkles} size={16} class="text-white/85" />;
+  if (mode === 'mv') return <Icon of={Clapperboard} size={16} class="text-white/85" />;
+  return <Icon of={Disc3} size={16} class="text-white/85" />;
 };
 
 /** The player's three dots: what the glass behind the art is made of, the Up Next list, and volume. */
@@ -101,15 +101,16 @@ export function PlayerMenu(props: {
             class="w-64"
           >
             <Show when={!isDirectVideo()}>
-              <MenuHeader>Background</MenuHeader>
+              <MenuHeader>Display Mode</MenuHeader>
               <For each={ART_MODES}>
                 {(item) => (
                   <MenuItem
                     checked={artModeStore.mode === item}
+                    icon={modeIcon(item)}
                     keepOpen
                     onSelect={() => artModeStore.setMode(item)}
                   >
-                    {LABEL[item] ?? item}
+                    {ART_MODE_LABEL[item]}
                   </MenuItem>
                 )}
               </For>

@@ -68,8 +68,8 @@ textarea:focus-visible {
   opacity: 0;
   background: radial-gradient(
     110px circle at var(--mx, 50%) var(--my, 30%),
-    rgb(255 255 255 / 0.3),
-    rgb(255 255 255 / 0.07) 48%,
+    rgb(255 255 255 / 0.05),
+    rgb(255 255 255 / 0.012) 48%,
     transparent 72%
   );
   transition: opacity 0.4s var(--ease-glide);
@@ -562,7 +562,7 @@ button:enabled:active > .vy-icon, button:enabled:active > svg { scale: 0.82; }
 }
 @media (hover: hover) {
   .vy-glass[data-glint]:hover::before {
-    --vy-glint-a: 0.2;
+    --vy-glint-a: 0.04;
   }
 }
 /* Prevent [data-glint]::after from overriding .vy-glass::after rim. */
