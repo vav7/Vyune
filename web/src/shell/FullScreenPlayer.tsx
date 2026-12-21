@@ -199,6 +199,7 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
   const [motionVideo, setMotionVideo] = createSignal<HTMLVideoElement | null>(null);
   const [mvReady, setMvReady] = createSignal(false);
   const [cinemaLyrics, setCinemaLyrics] = createSignal(true);
+  const [stageRect, setStageRect] = createSignal<{ top: number; left: number; width: number; height: number } | null>(null);
   const tint = useSongTint();
 
   let close!: HTMLButtonElement;
@@ -566,6 +567,43 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
           if (showLyrics()) setLyricsEverOpened(true);
         });
 
+        const measureStage = () => {
+          if (!posterRef?.isConnected) return;
+          const r = posterRef.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) {
+            setStageRect({ top: r.top, left: r.left, width: r.width, height: r.height });
+          }
+        };
+
+        // Keep the persistent MV layer pinned cleanly to the poster stage rect whenever layout changes.
+        createEffect(() => {
+          cinema();
+          isMvActive();
+          column();
+          showQueue();
+          showLyrics();
+          stageWidth();
+          stageHeight();
+          requestAnimationFrame(measureStage);
+          const t1 = window.setTimeout(measureStage, 120);
+          const t2 = window.setTimeout(measureStage, 520);
+          onCleanup(() => {
+            window.clearTimeout(t1);
+            window.clearTimeout(t2);
+          });
+        });
+
+        onMount(() => {
+          const onResize = () => measureStage();
+          window.addEventListener('resize', onResize, { passive: true });
+          const ro = posterRef ? new ResizeObserver(measureStage) : null;
+          if (posterRef && ro) ro.observe(posterRef);
+          onCleanup(() => {
+            window.removeEventListener('resize', onResize);
+            ro?.disconnect();
+          });
+        });
+
         const playingContext = () => playerStore.sourceContext;
         const playingFromHeader = createMemo(() => {
           const ctx = playingContext();
@@ -638,20 +676,44 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
               </button>
             </Show>
 
-            <Show when={cinema()}>
+            {/* One persistent OfficialMvPlayer layer: smoothly morphs between stage rect and full cinematic mode without reloading or flashing artwork */}
+            <Show when={artModeStore.mode === 'mv' && settled() && !playerStore.loading}>
               <div
-                class="fixed inset-0 z-10 overflow-hidden bg-black animate-fade-in"
-                onClick={() => playerStore.toggle()}
-                onDblClick={exitCinema}
+                class={`fixed z-20 overflow-hidden bg-black transition-[top,left,width,height,border-radius,opacity,box-shadow] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[top,left,width,height,border-radius] ${
+                  cinema()
+                    ? 'top-0 left-0 h-dvh w-screen rounded-none shadow-none cursor-pointer'
+                    : isMvActive()
+                      ? 'rounded-[12px] shadow-[0_28px_70px_rgba(0,0,0,0.85)] cursor-pointer opacity-100 pointer-events-auto group/mv'
+                      : 'rounded-[12px] opacity-0 pointer-events-none'
+                }`}
+                style={
+                  cinema()
+                    ? { top: '0px', left: '0px', width: '100vw', height: '100dvh', 'border-radius': '0px' }
+                    : stageRect()
+                      ? {
+                          top: `${stageRect()!.top}px`,
+                          left: `${stageRect()!.left}px`,
+                          width: `${stageRect()!.width}px`,
+                          height: `${stageRect()!.height}px`,
+                          'border-radius': '12px',
+                        }
+                      : { top: '50%', left: '50%', width: '0px', height: '0px', 'border-radius': '12px' }
+                }
+                onClick={() => {
+                  if (cinema()) {
+                    playerStore.toggle();
+                    return;
+                  }
+                  if (isDirectVideo()) {
+                    if (mvReady()) enterCinema();
+                    return;
+                  }
+                  artModeStore.cycle();
+                }}
+                onDblClick={() => {
+                  if (cinema()) exitCinema();
+                }}
               >
-                <Show when={!mvReady() && poster()[0]}>
-                  <img
-                    src={poster()[0]}
-                    alt=""
-                    referrerPolicy="no-referrer"
-                    class="pointer-events-none absolute inset-0 size-full object-cover opacity-55 blur-md scale-105"
-                  />
-                </Show>
                 <OfficialMvPlayer
                   track={current()}
                   videoIdOverride={directVideoId()}
@@ -659,7 +721,26 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
                   onVideo={setMotionVideo}
                   class="relative z-[1] size-full"
                 />
+                <Show when={!cinema() && isMvActive()}>
+                  <button
+                    type="button"
+                    class="fs-chip absolute right-3 bottom-3 z-20 opacity-0 scale-90 transition-all duration-200 group-hover/mv:opacity-100 group-hover/mv:scale-100 focus-visible:opacity-100 focus-visible:scale-100 active:scale-90"
+                    data-glint
+                    aria-label="Expand video"
+                    title="Expand video"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      enterCinema();
+                    }}
+                  >
+                    <Icon of={Maximize2} size={18} />
+                  </button>
+                </Show>
+              </div>
+            </Show>
 
+            <Show when={cinema()}>
+              <div class="pointer-events-none fixed inset-0 z-30 overflow-hidden animate-fade-in">
                 {/* Top Cinema corner: translucent icon-only exit button */}
                 <button
                   type="button"
@@ -759,10 +840,11 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
               </div>
             </Show>
 
-            {/* Master stage layout: Extended across viewport cleanly */}
-            <Show when={!cinema()}>
+            {/* Master stage layout: stays mounted during Cinema so the persistent MV layer squishes back cleanly without remounting */}
             <div
-              class={`fs-lyrics grid h-full w-full items-center py-12 max-md:px-6 max-md:pb-18 gap-x-[clamp(36px,4.5vw,84px)] px-[clamp(32px,5vw,92px)] ${
+              class={`fs-lyrics grid h-full w-full items-center py-12 max-md:px-6 max-md:pb-18 gap-x-[clamp(36px,4.5vw,84px)] px-[clamp(32px,5vw,92px)] transition-opacity duration-300 ${
+                cinema() ? 'opacity-0 pointer-events-none' : 'opacity-100'
+              } ${
                 showLyrics()
                   ? 'max-md:grid-cols-[minmax(0,1fr)] max-md:grid-rows-[minmax(0,1fr)_auto] max-md:items-stretch max-md:gap-y-4'
                   : 'max-md:grid-cols-[minmax(0,1fr)] max-md:grid-rows-[auto_minmax(0,1fr)] max-md:items-stretch max-md:gap-y-4'
@@ -821,37 +903,6 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
                     <Show when={artModeStore.mode === 'motion' && settled()}>
                       <div class="absolute inset-0 size-full overflow-hidden rounded-[12px] transition-opacity duration-500 ease-out">
                         <AppleMotionArtwork track={current()} onVideo={setMotionVideo} />
-                      </div>
-                    </Show>
-
-                    {/* Layer 3: Official Music Video (starts only after audio is ready, then expands smoothly) */}
-                    <Show when={artModeStore.mode === 'mv' && settled() && !playerStore.loading && !cinema()}>
-                      <div
-                        class="absolute inset-0 size-full overflow-hidden rounded-[12px] z-10 transition-opacity duration-500 ease-out"
-                        classList={{ 'opacity-100 pointer-events-auto': isMvActive(), 'opacity-0 pointer-events-none': !isMvActive() }}
-                      >
-                        <OfficialMvPlayer
-                          track={current()}
-                          videoIdOverride={directVideoId()}
-                          onReady={setMvReady}
-                          onVideo={setMotionVideo}
-                          class="rounded-[12px]"
-                        />
-                        <Show when={isMvActive()}>
-                          <button
-                            type="button"
-                            class="fs-chip absolute right-3 bottom-3 z-20 opacity-0 scale-90 transition-all duration-200 group-hover/poster:opacity-100 group-hover/poster:scale-100 focus-visible:opacity-100 focus-visible:scale-100 active:scale-90"
-                            data-glint
-                            aria-label="Expand video"
-                            title="Expand video"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              enterCinema();
-                            }}
-                          >
-                            <Icon of={Maximize2} size={18} />
-                          </button>
-                        </Show>
                       </div>
                     </Show>
                   </div>
@@ -958,7 +1009,7 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
             </div>
 
             <button
-              class={`${chrome} ${fades} bottom-5 left-5 aria-pressed:text-primary`}
+              class={`${chrome} ${fades} bottom-5 left-5 aria-pressed:text-primary ${cinema() ? 'opacity-0 pointer-events-none' : ''}`}
               data-glint
               aria-label="Lyrics"
               aria-pressed={showLyrics()}
@@ -969,7 +1020,7 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
               </Show>
             </button>
 
-            <div class={`absolute right-5 bottom-5 z-1 flex items-center gap-2.5 ${fades}`}>
+            <div class={`absolute right-5 bottom-5 z-1 flex items-center gap-2.5 ${fades} ${cinema() ? 'opacity-0 pointer-events-none' : ''}`}>
               <Show when={showLyrics()}>
                 <LyricsProviderButton class="fs-chip fs-chip--pill text-[13px] font-semibold text-white/95 hover:text-white" />
               </Show>
@@ -979,7 +1030,6 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
                 upNext={{ active: () => showQueue(), toggle: () => togglePanel('queue') }}
               />
             </div>
-            </Show>
           </div>
         );
       }}

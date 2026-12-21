@@ -1,4 +1,4 @@
-import { createEffect, For, on, Show } from 'solid-js';
+import { createEffect, createSignal, For, on, Show } from 'solid-js';
 import { Maximize2 } from 'lucide-solid';
 import { Icon } from '@/components/icons/Icon';
 import { openPlayerWithMorph } from '@/lib/posterMorph';
@@ -7,8 +7,10 @@ import { ExplicitBadge } from '@/components/music/ExplicitBadge';
 import { albumHref, artistLink } from '@/components/music/links';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { SongTitle } from '@/components/music/SongTitle';
+import { OfficialMvPlayer } from '@/components/music/OfficialMvPlayer';
 import { cleanArtistDisplay, creditSegments } from '@/lib/artistCredits';
 import { sizedArtwork } from '@/lib/artwork';
+import { artModeStore } from '@/store/artMode';
 import { getTrackDirection, playerStore, thumbCandidates } from '@/store/player';
 import { useScrubber } from './useScrubber';
 
@@ -86,9 +88,16 @@ export function Lcd() {
     >
       {(current) => {
         const thumb = thumbCandidates(current)[0] ?? null;
+        const [miniMvReady, setMiniMvReady] = createSignal(false);
+        const directVideoId = () =>
+          artModeStore.cinemaVideoForTrack?.trackId === current.id
+            ? artModeStore.cinemaVideoForTrack.videoId
+            : current.originalVideoSound
+              ? current.id
+              : null;
         return (
           <div ref={lcdRowRef} class="group/lcd relative grid h-full grid-cols-[34px_minmax(0,1fr)] items-center gap-x-2 pb-1.5">
-            {/* As Apple's: the artwork opens the full-screen player, with an expand glyph on hover. */}
+            {/* As Apple's: the artwork (or live MV when MV mode is ON) opens the full-screen player, with an expand glyph on hover. */}
             <button
               class="group/art relative block size-[36px] overflow-hidden rounded-[8px] bg-joe p-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_4px_12px_rgba(0,0,0,0.45)] transition-[filter,opacity,transform] duration-200 hover:scale-105 active:scale-95"
               aria-label="Open full screen player"
@@ -101,7 +110,9 @@ export function Lcd() {
                     alt=""
                     referrerPolicy="no-referrer"
                     decoding="async"
-                    class="size-full object-cover opacity-0 transition-opacity duration-200 ease-in data-loaded:opacity-100"
+                    class={`size-full object-cover opacity-0 transition-opacity duration-200 ease-in data-loaded:opacity-100 ${
+                      artModeStore.mode === 'mv' && miniMvReady() ? '!opacity-0' : ''
+                    }`}
                     onLoad={(e) => e.currentTarget.setAttribute('data-loaded', '')}
                     onError={(e) => {
                       // walk the fallback ladder quietly
@@ -111,6 +122,20 @@ export function Lcd() {
                     }}
                   />
                 )}
+              </Show>
+              <Show when={artModeStore.mode === 'mv' && !playerStore.fullscreen && !playerStore.loading}>
+                <div
+                  class={`absolute inset-0 z-10 overflow-hidden rounded-[8px] transition-opacity duration-300 ${
+                    miniMvReady() ? 'opacity-100' : 'opacity-0'
+                  }`}
+                >
+                  <OfficialMvPlayer
+                    track={current}
+                    videoIdOverride={directVideoId()}
+                    onReady={setMiniMvReady}
+                    class="rounded-[8px]"
+                  />
+                </div>
               </Show>
               {/* Hovering anywhere on the player pill dims the artwork and shows the expand glyph. */}
               <span
