@@ -36,6 +36,75 @@ import { useScrubber } from './useScrubber';
 import { useSongTint } from '@/lib/useSongTint';
 import { takePosterFlipRect } from '@/lib/posterMorph';
 
+/** Mirrors the already-playing background MV <video> into the 16:9 Lyrics-mode mini-player with zero extra network or decode cost. */
+function MvMirrorCanvas(props: { video: HTMLVideoElement | null }) {
+  let canvas!: HTMLCanvasElement;
+  createEffect(() => {
+    const vid = props.video;
+    if (!vid || !canvas) return;
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) return;
+
+    let stopped = false;
+    let rafId = 0;
+    let vfcId = 0;
+    const hasVfc = typeof (vid as HTMLVideoElement & { requestVideoFrameCallback?: unknown }).requestVideoFrameCallback === 'function';
+
+    const draw = () => {
+      if (stopped) return;
+      const vw = vid.videoWidth;
+      const vh = vid.videoHeight;
+      if (vid.readyState >= 2 && vw > 0 && vh > 0) {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const cw = Math.max(1, Math.round(canvas.clientWidth * dpr));
+        const ch = Math.max(1, Math.round(canvas.clientHeight * dpr));
+        if (canvas.width !== cw || canvas.height !== ch) {
+          canvas.width = cw;
+          canvas.height = ch;
+        }
+        const scale = Math.max(cw / vw, ch / vh);
+        const sw = cw / scale;
+        const sh = ch / scale;
+        const sx = (vw - sw) * 0.5;
+        const sy = (vh - sh) * 0.5;
+        ctx.drawImage(vid, sx, sy, sw, sh, 0, 0, cw, ch);
+      }
+      schedule();
+    };
+
+    const schedule = () => {
+      if (stopped) return;
+      if (hasVfc && !vid.paused) {
+        vfcId = (vid as HTMLVideoElement & { requestVideoFrameCallback: (cb: () => void) => number }).requestVideoFrameCallback(draw);
+      } else if (!vid.paused) {
+        rafId = requestAnimationFrame(draw);
+      }
+    };
+
+    const onWake = () => {
+      if (!rafId && !vfcId) draw();
+    };
+
+    vid.addEventListener('play', onWake);
+    vid.addEventListener('seeked', draw);
+    vid.addEventListener('loadeddata', draw);
+    draw();
+
+    onCleanup(() => {
+      stopped = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      if (vfcId && typeof (vid as HTMLVideoElement & { cancelVideoFrameCallback?: (id: number) => void }).cancelVideoFrameCallback === 'function') {
+        (vid as HTMLVideoElement & { cancelVideoFrameCallback: (id: number) => void }).cancelVideoFrameCallback(vfcId);
+      }
+      vid.removeEventListener('play', onWake);
+      vid.removeEventListener('seeked', draw);
+      vid.removeEventListener('loadeddata', draw);
+    });
+  });
+
+  return <canvas ref={canvas} class="size-full block" aria-hidden="true" />;
+}
+
 /** Whether the browser is in its own full-screen mode. */
 function useBrowserFullScreen() {
   const [full, setFull] = createSignal(document.fullscreenElement !== null);
@@ -953,10 +1022,10 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
                   }}
                 >
                   <div class="absolute inset-0 size-full">
-                    {/* Base Layer: High-Res Album Artwork (stays visible over MV backdrop in Lyrics mode) */}
+                    {/* Base Layer: High-Res Album Artwork */}
                     <div
                       class="absolute inset-0 size-full transition-opacity duration-500 ease-out"
-                      classList={{ 'opacity-100': !isMvActive() || showLyrics(), 'opacity-0': isMvActive() && !showLyrics() }}
+                      classList={{ 'opacity-100': !isMvActive(), 'opacity-0': isMvActive() }}
                     >
                       <Show when={poster()[0]}>
                         <Artwork
@@ -974,6 +1043,26 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
                     <Show when={artModeStore.mode === 'motion' && settled()}>
                       <div class="absolute inset-0 size-full overflow-hidden rounded-[12px] transition-opacity duration-500 ease-out">
                         <AppleMotionArtwork track={current()} onVideo={setMotionVideo} />
+                      </div>
+                    </Show>
+
+                    {/* Layer 3: Crisp 16:9 Live MV Mirror in Lyrics Mode (reuses background MV frame-for-frame, zero extra network/decode) */}
+                    <Show when={showLyrics() && isMvActive() && !cinema()}>
+                      <div class="absolute inset-0 z-10 size-full overflow-hidden rounded-[12px] bg-black">
+                        <MvMirrorCanvas video={motionVideo()} />
+                        <button
+                          type="button"
+                          class="fs-chip absolute right-3 bottom-3 z-20 opacity-0 scale-90 transition-all duration-200 group-hover/poster:opacity-100 group-hover/poster:scale-100 focus-visible:opacity-100 focus-visible:scale-100 active:scale-90"
+                          data-glint
+                          aria-label="Expand video"
+                          title="Expand video"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            enterCinema();
+                          }}
+                        >
+                          <Icon of={Maximize2} size={18} />
+                        </button>
                       </div>
                     </Show>
 
