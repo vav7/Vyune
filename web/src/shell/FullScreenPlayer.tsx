@@ -116,8 +116,8 @@ function Transport() {
   );
 }
 
-// Browser full screen and the column toggles, in the corners: small glass chips.
-const chrome = 'fs-chip absolute z-1';
+// Browser full screen and the column toggles, in the corners: small glass chips above stage/MV layers.
+const chrome = 'fs-chip absolute z-[25]';
 
 /** The artists, each name its own link where the catalogue linked one. */
 function Credits() {
@@ -206,6 +206,14 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
   let close!: HTMLButtonElement;
   let rootRef!: HTMLDivElement;
   let posterRef: HTMLDivElement | undefined;
+  let holoRef: HTMLDivElement | undefined;
+  let holoRaf = 0;
+  let holoTx = 0;
+  let holoTy = 0;
+  let holoTa = 0;
+  let holoCx = 0;
+  let holoCy = 0;
+  let holoCa = 0;
   let motion: Animation | null = null;
   let dragStartY: number | null = null;
   let dragged = false;
@@ -437,20 +445,72 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
   );
 
   const finePointer = () => matchMedia?.('(hover: hover) and (pointer: fine)').matches ?? false;
+  const stepHolo = () => {
+    holoRaf = 0;
+    const el = posterRef;
+    if (!el) return;
+    const k = holoTa > 0 ? 0.16 : 0.1;
+    holoCx += (holoTx - holoCx) * k;
+    holoCy += (holoTy - holoCy) * k;
+    holoCa += (holoTa - holoCa) * k;
+    const done =
+      holoTa === 0 &&
+      Math.abs(holoCx) < 0.002 &&
+      Math.abs(holoCy) < 0.002 &&
+      Math.abs(holoCa) < 0.004;
+    if (done) {
+      holoCx = 0;
+      holoCy = 0;
+      holoCa = 0;
+      el.style.transform = '';
+      el.style.boxShadow = '';
+      el.style.transitionProperty = '';
+      if (holoRef) {
+        holoRef.style.opacity = '0';
+        holoRef.style.background = '';
+      }
+      return;
+    }
+    el.style.transformOrigin = 'center center';
+    el.style.transitionProperty = 'width, height, opacity';
+    const rx = (-holoCy * 12).toFixed(2);
+    const ry = (holoCx * 12).toFixed(2);
+    const tx = (holoCx * 8).toFixed(2);
+    const ty = (holoCy * 8).toFixed(2);
+    const sc = (1 + 0.036 * holoCa).toFixed(4);
+    el.style.transform = `perspective(780px) rotateX(${rx}deg) rotateY(${ry}deg) translate3d(${tx}px, ${ty}px, 24px) scale(${sc})`;
+    el.style.boxShadow = `${(-holoCx * 20).toFixed(1)}px ${(26 - holoCy * 16).toFixed(1)}px 68px rgba(0, 0, 0, 0.82), 0 0 0 0.75px rgba(255, 255, 255, ${(0.14 + 0.22 * holoCa).toFixed(3)})`;
+    if (holoRef) {
+      const gx = (50 + holoCx * 46).toFixed(1);
+      const gy = (50 + holoCy * 46).toFixed(1);
+      const ang = (115 + holoCx * 55 - holoCy * 30).toFixed(1);
+      const shift = (50 + holoCx * 34 + holoCy * 18).toFixed(1);
+      holoRef.style.opacity = (holoCa * 0.72).toFixed(3);
+      holoRef.style.background = [
+        `radial-gradient(62% 62% at ${gx}% ${gy}%, rgba(255,255,255,0.44) 0%, rgba(255,255,255,0.10) 34%, transparent 66%)`,
+        `linear-gradient(${ang}deg, transparent ${Number(shift) - 34}%, rgba(110,225,255,0.28) ${Number(shift) - 14}%, rgba(255,140,235,0.30) ${shift}%, rgba(255,240,145,0.26) ${Number(shift) + 14}%, transparent ${Number(shift) + 34}%)`,
+      ].join(', ');
+    }
+    holoRaf = requestAnimationFrame(stepHolo);
+  };
   const onPosterPointerMove = (e: PointerEvent & { currentTarget: HTMLDivElement }) => {
-    if (!finePointer() || reducedMotion() || (artModeStore.mode === 'mv' && mvReady() && !showLyricsState())) return;
+    if (!finePointer() || reducedMotion() || (artModeStore.cinema && artModeStore.mode === 'mv') || (artModeStore.mode === 'mv' && mvReady() && !showLyricsState())) return;
     const r = e.currentTarget.getBoundingClientRect();
     if (!r.width || !r.height) return;
-    const nx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width - 0.5) * 2));
-    const ny = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height - 0.5) * 2));
-    e.currentTarget.style.transformOrigin = 'center center';
-    e.currentTarget.style.transitionDuration = '90ms';
-    e.currentTarget.style.transform = `perspective(900px) rotateX(${(-ny * 8.5).toFixed(2)}deg) rotateY(${(nx * 8.5).toFixed(2)}deg) translate3d(${(nx * 7).toFixed(1)}px, ${(ny * 7).toFixed(1)}px, 16px) scale(1.025)`;
+    holoTx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width - 0.5) * 2));
+    holoTy = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height - 0.5) * 2));
+    holoTa = 1;
+    if (!holoRaf) holoRaf = requestAnimationFrame(stepHolo);
   };
-  const onPosterPointerLeave = (e: PointerEvent & { currentTarget: HTMLDivElement }) => {
-    e.currentTarget.style.transitionDuration = '';
-    e.currentTarget.style.transform = '';
+  const onPosterPointerLeave = () => {
+    holoTx = 0;
+    holoTy = 0;
+    holoTa = 0;
+    if (!holoRaf) holoRaf = requestAnimationFrame(stepHolo);
   };
+  onCleanup(() => {
+    if (holoRaf) cancelAnimationFrame(holoRaf);
+  });
 
   const toggleBrowserFullScreen = () => {
     if (document.fullscreenElement) {
@@ -916,6 +976,13 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
                         <AppleMotionArtwork track={current()} onVideo={setMotionVideo} />
                       </div>
                     </Show>
+
+                    {/* Iridescent Hologram Foil & Specular Glare Overlay */}
+                    <div
+                      ref={holoRef}
+                      aria-hidden="true"
+                      class="pointer-events-none absolute inset-0 z-20 rounded-[12px] opacity-0 mix-blend-color-dodge will-change-[opacity,background]"
+                    />
                   </div>
                 </div>
 
@@ -1031,12 +1098,12 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
               </Show>
             </button>
 
-            <div class={`absolute right-5 bottom-5 z-1 flex items-center gap-2.5 ${fades} ${cinema() ? 'opacity-0 pointer-events-none' : ''}`}>
+            <div class={`absolute right-5 bottom-5 z-[25] flex items-center gap-2.5 ${fades} ${cinema() ? 'opacity-0 pointer-events-none' : ''}`}>
               <Show when={showLyrics()}>
                 <LyricsProviderButton class="fs-chip fs-chip--pill text-[13px] font-semibold text-white/95 hover:text-white" />
               </Show>
               <PlayerMenu
-                class={`${chrome.replace('absolute z-1', '')}`}
+                class={`${chrome.replace('absolute z-[25]', '')}`}
                 showVolume={false}
                 upNext={{ active: () => showQueue(), toggle: () => togglePanel('queue') }}
               />

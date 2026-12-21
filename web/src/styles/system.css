@@ -305,25 +305,9 @@ html[data-dock-hover='sidebar'] .sidebar-glass {
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
-  transform: translateZ(0);
-  will-change: scroll-position;
-  backface-visibility: hidden;
 }
 
-/* Keep rows layout-stable during hover so focus/menu changes never trigger jitter */
-.lockup-card {
-  contain: layout;
-}
-
-.lockup-art,
-.lockup-frame {
-  contain: paint;
-}
-
-.curated-row,
-.shelf-item {
-  contain: layout;
-}
+/* Keep rows stable without forcing Chromium tile eviction on rapid vertical scroll */
 
 
 
