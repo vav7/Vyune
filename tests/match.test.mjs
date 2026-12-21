@@ -379,6 +379,56 @@ test('Stage 4 regressions: MV picker rejects multi-keyword banned titles, teaser
     })?.id,
     'r_0JjYUe5jo',
   );
+
+  // Remake / album disambiguation: "Hate Story 4" track must pick Hate Story 4 MV over 2005 original
+  const aashiq2005 = v(
+    'aashiq_2005',
+    'Aashiq Banaya Aapne (Full Video) | Himesh Reshammiya | Emraan Hashmi',
+    'T-Series',
+    240,
+    true,
+  );
+  const aashiqHateStory4 = v(
+    'aashiq_hs4',
+    'Aashiq Banaya Aapne (Official Video) | Hate Story 4 | Urvashi Rautela | Himesh Reshammiya',
+    'T-Series',
+    225,
+    true,
+  );
+  assert.equal(
+    pickBestMusicVideo([aashiq2005, aashiqHateStory4], {
+      cleanTitle: 'Aashiq Banaya Aapne',
+      cleanArtist: 'Himesh Reshammiya',
+      album: 'Hate Story 4',
+      targetDuration: 223,
+    })?.id,
+    'aashiq_hs4',
+  );
+
+  // Standalone "Lyric" / lyric video must be rejected even if labeled OMV
+  const teraMeraLyric = {
+    id: 'tmr_lyric',
+    title: 'Tera Mera Rishta - Lyric Video | Awarapan 2',
+    channel: 'Sony Music India',
+    duration: 245,
+    _ytMusicOmv: true,
+  };
+  const teraMeraMv = v(
+    'tmr_mv',
+    'Tera Mera Rishta (Official Video) | Awarapan 2 | Emraan Hashmi',
+    'Sony Music India',
+    245,
+    true,
+  );
+  assert.equal(
+    pickBestMusicVideo([teraMeraLyric, teraMeraMv], {
+      cleanTitle: 'Tera Mera Rishta',
+      cleanArtist: 'Mustafa Zahid',
+      album: 'Awarapan 2',
+      targetDuration: 245,
+    })?.id,
+    'tmr_mv',
+  );
 });
 
 console.log(`\nmatch.test.mjs: ${passed} test groups passed`);

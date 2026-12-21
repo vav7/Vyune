@@ -547,10 +547,14 @@ app.get('/api/mv/resolve', async (c) => {
   const title = String(c.req.query('title') || '').trim();
   const artist = String(c.req.query('artist') || '').trim();
   const album = String(c.req.query('album') || '').trim();
+  const artistIds = String(c.req.query('artistIds') || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
   const duration = parseFloat(c.req.query('duration') || '0') > 0 ? parseFloat(c.req.query('duration') || '0') : 0;
   if (!title && !id) return c.json({ error: 'title or id required' }, 400);
 
-  const mv = await yt.resolveMusicVideo(title, artist, id, { album, duration });
+  const mv = await yt.resolveMusicVideo(title, artist, id, { album, duration, artistIds });
   return c.json(mv?.videoId ? mv : { videoId: null, available: false, title, thumbnail: '' });
 });
 

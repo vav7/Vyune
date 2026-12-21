@@ -160,6 +160,7 @@ export const api = {
         title: track.title || '',
         artist: (track.artists || []).join(', '),
         album: track.album || '',
+        artistIds: (track.artistIds || []).filter(Boolean).join(','),
         duration: track.duration ? String(track.duration) : '',
       });
       return await getJSON<{ videoId: string | null; title?: string; thumbnail?: string; available?: boolean }>(`/api/mv/resolve?${p}`, signal);
