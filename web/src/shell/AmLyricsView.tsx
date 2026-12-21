@@ -54,14 +54,14 @@ const CHROME = `
     --am-lyrics-line-spacing: var(--vy-spacing, 32px) !important;
     --am-lyrics-line-height: var(--vy-lh, 1.22) !important;
     --am-lyrics-background-vocal-enter-delay: 0ms;
-    --am-lyrics-background-vocal-enter-duration: 650ms;
-    --am-lyrics-background-vocal-exit-duration: 450ms;
-    --am-lyrics-lift: 1;
-    --char-rise-y: -2.5px;
-    --am-lyrics-character-rise-peak: -1.5px;
+    --am-lyrics-background-vocal-enter-duration: 500ms;
+    --am-lyrics-background-vocal-exit-duration: 380ms;
+    --am-lyrics-lift: 0;
+    --char-rise-y: 0px;
+    --am-lyrics-character-rise-peak: 0px;
     --am-lyrics-inactive-scale: 0.96;
-    --am-lyrics-glow-radius: 5px;
-    --am-lyrics-progression-feather: 30px;
+    --am-lyrics-glow-radius: 0px;
+    --am-lyrics-progression-feather: 26px;
   }
   .lyrics-container::-webkit-scrollbar {
     display: none !important;
@@ -75,7 +75,8 @@ const CHROME = `
   .lyrics-word.glowing,
   .lyrics-word.char-rise,
   .lyrics-word.growable {
-    --am-lyrics-lift: 1 !important;
+    --am-lyrics-lift: 0 !important;
+    text-shadow: none !important;
   }
 
   /* ---- Unified Apple Music lyric typography (exact VyuneHD match) ---- */
@@ -211,7 +212,23 @@ const CHROME = `
   :host([data-compact]) .lyrics-container.has-duet-lines .lyrics-line.singer-right {
     padding-inline-start: 14% !important;
   }
-  /* ---- Honest Line-Synced Lyrics (No Fake Horizontal Progressive Wipe) ---- */
+  /* ---- Unified Apple Music line state (identical across word-synced, line-synced, and all providers) ---- */
+  .lyrics-line {
+    transition:
+      opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+      transform 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+      scale 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+      filter 0.42s ease !important;
+  }
+  .lyrics-line.active {
+    opacity: 1 !important;
+    scale: 1 !important;
+    filter: none !important;
+  }
+  .lyrics-line:not(.active) {
+    scale: 0.96 !important;
+  }
+  /* ---- Honest Line-Synced Lyrics (same smooth glide & brightness curve as word-synced, no fake wipe) ---- */
   .lyrics-syllable.line-synced,
   .lyrics-line .lyrics-syllable.line-synced,
   .lyrics-line.active .lyrics-syllable.line-synced,
@@ -227,12 +244,12 @@ const CHROME = `
   .lyrics-line.active .lyrics-syllable.line-synced {
     color: #ffffff !important;
     opacity: 1 !important;
-    transition: color 0.22s ease-out !important;
+    transition: color 0.42s cubic-bezier(0.22, 1, 0.36, 1) !important;
   }
   .lyrics-line:not(.active) .lyrics-syllable.line-synced {
     color: rgba(255, 255, 255, 0.55) !important;
     opacity: 1 !important;
-    transition: color 0.35s ease-out !important;
+    transition: color 0.42s cubic-bezier(0.22, 1, 0.36, 1) !important;
   }
   /* Duet songs: align the other singer's voice clearly to the right side */
   .lyrics-line.singer-right,
@@ -291,7 +308,7 @@ const CHROME = `
     transition: color 0.35s ease, opacity 0.35s ease !important;
   }
   .lyrics-line.active .lyrics-translation-container {
-    color: #ff375f !important;
+    color: rgba(255, 255, 255, 0.78) !important;
   }
   .lyrics-line::before { corner-shape: squircle; }
   /* Scope vertical glyph headroom to main vocals only so background adlibs aren't clipped or shifted. */
@@ -492,7 +509,7 @@ export function AmLyricsView(props: {
     next.interpolate = true;
     next.autoScroll = true;
     next.autoSnapAfterScroll = true;
-    next.lineMotion = 'staggered';
+    next.lineMotion = 'uniform';
     next.noBlur = false;
     next.songDurationMs = Math.round((playerStore.current?.duration || 0) * 1000) || undefined;
     const shaping = props.lines.some((line) => line.text.some((syllable) => SHAPING.test(syllable.text)));
@@ -554,14 +571,18 @@ export function AmLyricsView(props: {
     });
   });
 
-  // In-place TTML upgrade for the same track keeps clock continuity so synced lines glide smoothly.
+  // In-place TTML upgrade for the same track keeps clock continuity and identical motion across providers.
   createEffect(
     on(ttml, (nextTtml) => {
       if (!el) return;
       const trackId = playerStore.current?.id || null;
       if (trackId && trackId === currentTrackId) {
-        el.lineMotion = 'staggered';
+        const shaping = effectiveLines().some((line) => line.text.some((syllable) => SHAPING.test(syllable.text)));
+        if (shaping) el.setAttribute('data-shaping', '');
+        else el.removeAttribute('data-shaping');
+        el.lineMotion = 'uniform';
         el.ttml = nextTtml;
+        applyChromeSheet(el);
         wake();
       } else {
         mount();

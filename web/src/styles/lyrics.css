@@ -16,11 +16,11 @@
   --mc-lyric-size: 21px;
   --word-sung: #fff;
   --word-ahead: rgb(255 255 255 / 0.62);
-  --lyric-ease: cubic-bezier(0.22, 0.9, 0.24, 1);
-  /* A hair of overshoot: the column settles like a spring instead of stopping dead. */
-  --lyric-spring: cubic-bezier(0.2, 1.05, 0.28, 1);
-  /* How far a sung word rises; em, so it scales with the line. */
-  --char-rise: -0.075em;
+  --lyric-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Consistent Apple-style glide across every provider and line-sync tier. */
+  --lyric-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Keep vertical baseline steady so word-synced and line-synced songs match. */
+  --char-rise: 0em;
   position: relative;
   min-height: 0;
   flex: 1;
@@ -78,8 +78,8 @@
   scale: var(--s);
   transform-origin: left center;
   transition:
-    opacity 0.55s ease,
-    scale 0.8s var(--lyric-spring);
+    opacity 0.42s var(--lyric-ease),
+    scale 0.5s var(--lyric-spring);
   contain: layout style;
 }
 .mc-kinetic-viewport[data-full='true'] .mc-kinetic-line {
