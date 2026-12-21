@@ -8,6 +8,9 @@
 
 import lyricsplus from './lyricsplus.js';
 import lrcred from './lrcred.js';
+import lrcmux from './lrcmux.js';
+import lastwave from './lastwave.js';
+import paxsenix from './paxsenix.js';
 import * as betterlyrics from './betterlyrics.js';
 import lrcapi from './lrcapi.js';
 import lrclib from './lrclib.js';
@@ -21,6 +24,9 @@ import yt from './yt.js';
 export const PROVIDERS = [
   lyricsplus,
   lrcred,
+  lrcmux,
+  lastwave,
+  paxsenix,
   betterlyrics.ttml,
   betterlyrics.qq,
   betterlyrics.kugou,
@@ -48,6 +54,13 @@ const ALIASES = {
   'betterlyrics kugou': 'betterlyrics-kugou',
   'better lyrics kugou': 'betterlyrics-kugou',
   'betterlyrics-kugou': 'betterlyrics-kugou',
+  lrcmux: 'lrcmux',
+  'lrc mux': 'lrcmux',
+  lastwave: 'lastwave',
+  'last wave': 'lastwave',
+  'lastwave lyrics': 'lastwave',
+  paxsenix: 'paxsenix',
+  'pax senix': 'paxsenix',
   lrcapi: 'lrcapi',
   'lrc api': 'lrcapi',
   'lrc.cx': 'lrcapi',

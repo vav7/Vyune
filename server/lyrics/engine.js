@@ -308,7 +308,7 @@ async function secondChance(ctx, io, env) {
     duration: ctx.duration || identity.canonical?.duration,
     isrc: ctx.isrc || identity.isrc || undefined,
   };
-  const families = ['lyricsplus', 'betterlyrics-ttml', 'betterlyrics-qq', 'lrc.red', 'unison', 'amll', 'netease', 'kugou', 'betterlyrics-kugou', 'lrcapi', 'lrclib', 'yt'];
+  const families = ['lyricsplus', 'lrcmux', 'lastwave', 'paxsenix', 'betterlyrics-ttml', 'betterlyrics-qq', 'lrc.red', 'unison', 'amll', 'netease', 'kugou', 'betterlyrics-kugou', 'lrcapi', 'lrclib', 'yt'];
   const retry = await Promise.all(PROVIDERS.filter((p) => families.includes(p.id)).map((p) => runProvider(p, better, io, env)));
   return retry.filter(usable);
 }

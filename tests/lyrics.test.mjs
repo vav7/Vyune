@@ -107,5 +107,69 @@ const shapedVeryLong = present({
 });
 assert.ok(shapedVeryLong.lines.every((l) => l.text.map((p) => p.text).join('').trim().length >= 14), 'no short orphan tail');
 
+// Verify all requested providers are registered and resolve via providerFor()
+const { providerFor } = await import('../server/lyrics/providers/index.js');
+for (const name of ['Lastwave', 'Unison', 'BetterLyrics', 'LyricsPlus', 'BiniLyrics', 'Lrcmux', 'PaxSenix', 'LRCLIB', 'LrcApi']) {
+  assert.ok(providerFor(name), `providerFor('${name}') must resolve`);
+}
+assert.equal(providerFor('SimpMusic'), null, 'SimpMusic should remain removed');
+
+// Verify Lastwave word-synced + isBg parser
+const lw = providerFor('Lastwave');
+const lwRes = await lw.run(
+  { title: 'Space Song', artist: 'Beach House', duration: 318 },
+  {
+    json: async () => ({
+      title: 'Space Song',
+      artist: 'Beach House',
+      durationMs: 318000,
+      syncType: 'word',
+      lines: [
+        { start: 1000, end: 3000, text: 'Hello world', isBg: false, words: [{ text: 'Hello ', start: 1000 }, { text: 'world', start: 2000 }] },
+        { start: 3200, end: 4200, text: '(ooh)', isBg: true, words: [{ text: '(ooh)', start: 3200 }] },
+      ],
+    }),
+  },
+);
+assert.equal(lwRes?.lines?.length, 2);
+assert.equal(lwRes.lines[0].isWordSynced, true);
+assert.equal(lwRes.lines[0].text[0].endtime, 2000);
+assert.equal(lwRes.lines[1].background, true);
+
+// Verify Lrcmux word-synced parser (ISRC path)
+const lm = providerFor('Lrcmux');
+let seenLrcmuxUrl = '';
+const lmRes = await lm.run(
+  { title: 'Space Song', artist: 'Beach House', isrc: 'USSUB1512203' },
+  {
+    json: async (url) => {
+      seenLrcmuxUrl = url;
+      return {
+        track: { title: 'Space Song', artist: 'Beach House', isrc: 'USSUB1512203', duration: 318000 },
+        meta: { level: 'word' },
+        lines: [
+          { text: 'It was late', start: 5000, end: 7000, words: [{ text: 'It ', start: 5000, end: 5400 }, { text: 'was ', start: 5400, end: 5900 }, { text: 'late', start: 5900, end: 7000 }] },
+        ],
+      };
+    },
+  },
+);
+assert.ok(seenLrcmuxUrl.includes('isrc=USSUB1512203'), 'Lrcmux should query by ISRC first');
+assert.equal(lmRes?.lines?.length, 1);
+assert.equal(lmRes.lines[0].isWordSynced, true);
+assert.equal(lmRes.isrc, 'USSUB1512203');
+
+// Verify PaxSenix skips cleanly with zero network calls when PAXSENIX_API_KEY is unset
+const prevPaxKey = process.env.PAXSENIX_API_KEY;
+delete process.env.PAXSENIX_API_KEY;
+let paxCalled = false;
+const paxRes = await providerFor('PaxSenix').run(
+  { title: 'Space Song', artist: 'Beach House' },
+  { json: async () => { paxCalled = true; return null; } },
+);
+assert.equal(paxRes, null);
+assert.equal(paxCalled, false, 'PaxSenix must not make HTTP calls without PAXSENIX_API_KEY');
+if (prevPaxKey !== undefined) process.env.PAXSENIX_API_KEY = prevPaxKey;
+
 console.log('lyrics tests passed');
 process.exit(0);
