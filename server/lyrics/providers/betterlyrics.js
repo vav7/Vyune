@@ -47,7 +47,7 @@ export const ttml = {
     if (parsed.title && !isThisSong({ title: parsed.title, artist: parsed.artist || '', durationSec: ctx.duration || null, album: parsed.album || null }, ctx)) {
       return null;
     }
-    return parsed.lines.some((l) => l.isWordSynced) ? { lines: parsed.lines, songwriters: parsed.songwriters } : null;
+    return { lines: parsed.lines, songwriters: parsed.songwriters };
   },
 };
 

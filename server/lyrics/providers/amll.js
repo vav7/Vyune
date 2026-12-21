@@ -37,7 +37,9 @@ export default {
   async run(ctx, io) {
     if (!ctx.title) return null;
     const [apple, ncm] = await Promise.all([
-      appleId(ctx, io).then((id) => (id ? sheet('am-lyrics', id, io) : null)).catch(() => null),
+      (ctx.appleId ? Promise.resolve(ctx.appleId) : appleId(ctx, io))
+        .then((id) => (id ? sheet('am-lyrics', id, io) : null))
+        .catch(() => null),
       neteaseFind(ctx, io).then((s) => (s?.id ? sheet('ncm-lyrics', s.id, io) : null)).catch(() => null),
     ]);
     return apple || ncm;

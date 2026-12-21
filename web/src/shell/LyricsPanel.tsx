@@ -83,7 +83,7 @@ const ALL_KNOWN_PROVIDERS = [
   'LyricsPlus',
   'LRC.RED',
   'BetterLyrics',
-  'SimpMusic',
+  'LrcApi',
   'LRCLIB',
   'Unison',
   'BetterLyrics (QQ)',
@@ -521,22 +521,26 @@ export function LyricPreview(props?: { cinema?: boolean }) {
   const lines = createMemo(() => {
     const sheet = primary();
     const vocals = (sheet?.lines || []).filter(
-      (line) => !line.section && !line.background && Number.isFinite(line.timestamp) && line.text?.some((part) => part.text?.trim()),
+      (line) =>
+        !line.section &&
+        Number.isFinite(line.timestamp) &&
+        (line.text?.some((part) => part.text?.trim()) || line.backgroundText?.some((part) => part.text?.trim())),
     );
     const isYt = /youtube/i.test(sheet?.source || '');
     return vocals.map((l, i) => {
       const limit = vocals[i + 1]?.timestamp ?? (duration() * 1000 || Infinity);
       let end = l.timestamp;
-      const text = l.text.map((w, j) => {
+      const baseParts = l.text?.some((part) => part.text?.trim()) ? l.text : l.backgroundText || [];
+      const text = baseParts.map((w, j) => {
         const timestamp = Math.max(end, Number.isFinite(w.timestamp) ? w.timestamp : end);
-        const fallback = l.text[j + 1]?.timestamp || l.endtime;
+        const fallback = baseParts[j + 1]?.timestamp || l.endtime;
         const until = w.endtime > timestamp ? w.endtime : fallback;
         end = Math.max(
           timestamp + 1,
           Math.min(
             limit,
             Number.isFinite(until) && until > timestamp ? until : timestamp + 350,
-            isYt && j === l.text.length - 1 ? timestamp + 1400 : Infinity,
+            isYt && j === baseParts.length - 1 ? timestamp + 1400 : Infinity,
           ),
         );
         return { ...w, timestamp, endtime: end };
@@ -670,6 +674,15 @@ export function LyricPreview(props?: { cinema?: boolean }) {
   });
 
   const text = createMemo(() => parts().map((part) => part.text).join('').replace(/\s+/g, ' ').trim());
+  const adlibText = createMemo(() => {
+    const cur = line();
+    if (!cur?.backgroundText?.length || !cur.text?.some((p) => p.text?.trim())) return '';
+    return cur.backgroundText
+      .map((part) => part.text)
+      .join('')
+      .replace(/\s+/g, ' ')
+      .trim();
+  });
 
   const loadingMsg = createMemo(() => {
     const id = trackId() || '';
@@ -766,9 +779,17 @@ export function LyricPreview(props?: { cinema?: boolean }) {
                   return <span class="lyric-word">{txt}</span>;
                 }}
               </For>
+              <Show when={adlibText()}>
+                <span class="ml-2 font-semibold text-white/60 text-[0.86em]">{adlibText()}</span>
+              </Show>
             </p>
           ) : (
-            <p class="fs-oneline-words fs-oneline-words--solid">{text()}</p>
+            <p class="fs-oneline-words fs-oneline-words--solid">
+              {text()}
+              <Show when={adlibText()}>
+                <span class="ml-2 font-semibold text-white/60 text-[0.86em]">{adlibText()}</span>
+              </Show>
+            </p>
           )}
         </Show>
         <Show when={state() === 'instrumental'}>

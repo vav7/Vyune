@@ -308,7 +308,7 @@ async function secondChance(ctx, io, env) {
     duration: ctx.duration || identity.canonical?.duration,
     isrc: ctx.isrc || identity.isrc || undefined,
   };
-  const families = ['lyricsplus', 'betterlyrics-ttml', 'betterlyrics-qq', 'lrc.red', 'simpmusic', 'lrclib', 'unison', 'amll', 'netease', 'kugou', 'betterlyrics-kugou', 'yt'];
+  const families = ['lyricsplus', 'betterlyrics-ttml', 'betterlyrics-qq', 'lrc.red', 'unison', 'amll', 'netease', 'kugou', 'betterlyrics-kugou', 'lrcapi', 'lrclib', 'yt'];
   const retry = await Promise.all(PROVIDERS.filter((p) => families.includes(p.id)).map((p) => runProvider(p, better, io, env)));
   return retry.filter(usable);
 }
@@ -379,7 +379,9 @@ async function lookup(params, forceSource, cacheKey) {
   const race = new Race(PROVIDERS, async (provider) => {
     let providerCtx = ctx;
     let env = {};
-    if (provider.needsRecording || ['lyricsplus', 'amll', 'betterlyrics-ttml', 'betterlyrics-qq', 'netease', 'kugou', 'lrc.red'].includes(provider.id)) {
+    // Only recording/ISRC-keyed providers wait briefly for BiniLyrics/iTunes ISRC identification;
+    // title/artist providers fire immediately at t=0 so fast word-synced hits never miss lineGrace.
+    if (provider.needsRecording || provider.id === 'lrc.red') {
       const [recording, identity] = await Promise.all([
         withTimeout(recordingP, 700, { isrc: null, hit: null }),
         withTimeout(identityP, 700, null),

@@ -40,17 +40,26 @@ function parseLyricsPlus(data, ctx) {
     const oppositeTurn = line.element?.singer === 'v2';
 
     if (isWord && Array.isArray(line.syllabus) && line.syllabus.length > 0) {
-      const parts = line.syllabus.map((s, idx) => {
-        const sStart = Number(s.time) || timestamp;
-        const sEnd = sStart + (Number(s.duration) || 0);
-        const text = String(s.text ?? '');
-        const part = idx < line.syllabus.length - 1 && !/\s$/.test(text);
-        return syl(text, sStart, sEnd, { part });
-      });
+      const mainSyls = line.syllabus.filter((s) => !s?.isBackground);
+      const bgSyls = line.syllabus.filter((s) => s?.isBackground);
+      const toParts = (list) =>
+        list.map((s, idx) => {
+          const sStart = Number(s.time) || timestamp;
+          const sEnd = sStart + (Number(s.duration) || 0);
+          const text = String(s.text ?? '');
+          const part = idx < list.length - 1 && !/\s$/.test(text);
+          return syl(text, sStart, sEnd, { part });
+        });
+
+      const mainParts = toParts(mainSyls.length ? mainSyls : line.syllabus);
+      const bgParts = bgSyls.length ? toParts(bgSyls) : undefined;
+      const isBgLine = Boolean(line.element?.isBackground || line.isBackground || (!mainSyls.length && bgSyls.length));
 
       lines.push(
         makeLine({
-          text: respaced(parts, line.text || ''),
+          text: respaced(mainParts, line.text || ''),
+          backgroundText: bgParts,
+          background: isBgLine,
           oppositeTurn,
           timestamp,
           endtime,
@@ -60,6 +69,7 @@ function parseLyricsPlus(data, ctx) {
     } else if (line.text && String(line.text).trim()) {
       lines.push({
         ...lineSynced(String(line.text), timestamp, endtime),
+        background: Boolean(line.element?.isBackground || line.isBackground),
         oppositeTurn,
       });
     }

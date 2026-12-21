@@ -9,7 +9,7 @@
 import lyricsplus from './lyricsplus.js';
 import lrcred from './lrcred.js';
 import * as betterlyrics from './betterlyrics.js';
-import simpmusic from './simpmusic.js';
+import lrcapi from './lrcapi.js';
 import lrclib from './lrclib.js';
 import unison from './unison.js';
 import amll from './amll.js';
@@ -24,13 +24,13 @@ export const PROVIDERS = [
   betterlyrics.ttml,
   betterlyrics.qq,
   betterlyrics.kugou,
-  simpmusic,
-  lrclib,
   unison,
   amll,
   bini,
   netease,
   kugou,
+  lrcapi,
+  lrclib,
   yt,
 ];
 
@@ -48,8 +48,9 @@ const ALIASES = {
   'betterlyrics kugou': 'betterlyrics-kugou',
   'better lyrics kugou': 'betterlyrics-kugou',
   'betterlyrics-kugou': 'betterlyrics-kugou',
-  simpmusic: 'simpmusic',
-  'simp music': 'simpmusic',
+  lrcapi: 'lrcapi',
+  'lrc api': 'lrcapi',
+  'lrc.cx': 'lrcapi',
   lrclib: 'lrclib',
   'lrc lib': 'lrclib',
   unison: 'unison',
