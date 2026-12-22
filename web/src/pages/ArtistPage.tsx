@@ -167,8 +167,16 @@ export default function ArtistPage() {
     if (!page) return;
     if (video) page.dataset.motion = 'true';
     else delete page.dataset.motion;
+    const onScroll = () => {
+      if (page.scrollTop > 120) page.dataset.scrolled = 'true';
+      else delete page.dataset.scrolled;
+    };
+    onScroll();
+    page.addEventListener('scroll', onScroll, { passive: true });
     onCleanup(() => {
+      page.removeEventListener('scroll', onScroll);
       delete page.dataset.motion;
+      delete page.dataset.scrolled;
       setPageArtStore('motionVideo', null);
     });
   });
@@ -372,7 +380,6 @@ export default function ArtistPage() {
                                 <Icon of={Radio} size={16} />
                               </button>
                             )}
-                            {audience && <span class="truncate type-callout text-secondary">{audience}</span>}
                           </div>
                         </div>
                         <ul class="grid grid-cols-1 gap-x-3 gap-y-1.5 sm:grid-cols-2">
