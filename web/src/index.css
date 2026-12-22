@@ -942,7 +942,21 @@
   background: linear-gradient(115deg, rgba(16, 16, 23, 0.14), rgba(16, 12, 22, 0.08) 55%, rgba(12, 9, 23, 0.12));
 }
 .ambient--fullscreen::after {
-  background: linear-gradient(115deg, rgba(16, 16, 23, 0.18), rgba(16, 12, 22, 0.14) 55%, rgba(12, 9, 23, 0.2));
+  background: linear-gradient(115deg, rgba(16, 16, 23, 0.14), rgba(16, 12, 22, 0.1) 55%, rgba(12, 9, 23, 0.16));
+}
+
+/* Full-bleed artist motion hero: extend behind the desktop sidebar with subtle blur */
+@media (min-width: 768px) {
+  .artist-banner > div:first-child {
+    margin-left: calc(-1 * var(--web-navigation-width, 260px));
+    width: calc(100% + var(--web-navigation-width, 260px));
+  }
+  body:has(.artist-banner[data-motion="true"]) [data-sidebar] {
+    background: rgba(10, 10, 14, 0.28) !important;
+    backdrop-filter: blur(22px) saturate(140%) !important;
+    -webkit-backdrop-filter: blur(22px) saturate(140%) !important;
+    border-right-color: rgba(255, 255, 255, 0.08) !important;
+  }
 }
 
 /* ------------------------------------------------------------------ */

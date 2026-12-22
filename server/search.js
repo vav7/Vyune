@@ -555,7 +555,7 @@ export async function searchSuggestions(input) {
   const data = await postMusic(
     'music/get_search_suggestions',
     { input },
-    { timeoutMs: 3500 },
+    { timeoutMs: 3500, anonymous: true },
   );
   return data ? parseSearchSuggestions(data) : [];
 }

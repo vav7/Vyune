@@ -6,7 +6,7 @@ import { createEffect, createMemo, createSignal, onCleanup, Show, For } from 'so
 import { useParams } from '@solidjs/router';
 import { useQuery } from '@tanstack/solid-query';
 import { PlayIcon } from '@/components/icons/Transport';
-import { ArrowUpRight, Film, Globe, Info, Radio, Star, Tv } from 'lucide-solid';
+import { Film, Globe, Info, Radio, Star, Tv } from 'lucide-solid';
 import { Icon } from '@/components/icons/Icon';
 import { Artwork } from '@/components/music/Artwork';
 import { CircleLockup, SquareLockup, TrackLockup, VideoLockup } from '@/components/music/Lockups';
@@ -160,13 +160,6 @@ export default function ArtistPage() {
     if (page) page.scrollTop = 0;
   });
 
-  const appleArtQuery = useQuery(() => ({
-    queryKey: ['apple-art', query.data?.name || ''],
-    queryFn: () => api.appleArtist(query.data!.name),
-    enabled: !!query.data?.name,
-    staleTime: 24 * 3600_000,
-    retry: false,
-  }));
   createEffect(() => {
     const page = document.getElementById('scrollable-page');
     const video = motionVideo();
@@ -303,13 +296,6 @@ export default function ArtistPage() {
           [...(artist.discography || [])].sort((a, b) => Number(b.year || 0) - Number(a.year || 0))[0] ?? null;
 
         const displayedSongs = () => artist.topSongs.slice(0, 10);
-
-        const aboutPhoto = () =>
-          appleArtQuery.data?.hero ||
-          appleArtQuery.data?.square ||
-          appleArtQuery.data?.preview ||
-          artist.thumb ||
-          null;
 
         const [favArtist, setFavArtist] = createSignal(false);
 
@@ -527,112 +513,54 @@ export default function ArtistPage() {
               )}
 
               {(cleanDescription || (artist.links && artist.links.length > 0) || audience) && (
-                <section class="artist-rise mx-(--body-gutter) mt-10 mb-12" style={{ '--i': (artist.sections || []).length + 4 }} aria-label={`About ${artist.name}`}>
-                  <div class="vy-glass-pane overflow-hidden rounded-[18px] p-6 sm:p-8">
-                    <div class="flex flex-col gap-6 md:flex-row md:items-start">
-                      <Show when={aboutPhoto()}>
-                        {(photoSrc) => (
-                          <div class="w-44 shrink-0 overflow-hidden rounded-[12px] border border-white/16 shadow-[0_14px_34px_rgba(0,0,0,0.45)] max-md:w-36">
-                            <img
-                              src={photoSrc()}
-                              alt={artist.name}
-                              referrerPolicy="no-referrer"
-                              decoding="async"
-                              class="aspect-square w-full object-cover object-top"
-                            />
-                          </div>
-                        )}
+                <section id="artist-about" class="artist-rise mx-(--body-gutter) mt-12 mb-16" style={{ '--i': (artist.sections || []).length + 4 }} aria-label={`About ${artist.name}`}>
+                  <div class="mx-auto max-w-[72ch]">
+                    <div class="mb-4 flex flex-wrap items-baseline justify-between gap-3">
+                      <h2 class={sectionHeading}>About {artist.name}</h2>
+                      <Show when={audience || artist.aboutMeta?.views || artist.aboutMeta?.country}>
+                        <p class="type-callout text-secondary">
+                          {[artist.listeners ? `${artist.listeners} monthly listeners` : null, artist.subscribers ? `${artist.subscribers} subscribers` : null, artist.aboutMeta?.views ? `${artist.aboutMeta!.views} views` : null, artist.aboutMeta?.country || null]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
                       </Show>
-
-                      <div class="min-w-0 flex-1">
-                        <div class="flex flex-wrap items-center justify-between gap-4">
-                          <div>
-                            <p class="type-caption-1 font-semibold uppercase tracking-[0.14em] text-secondary/80">Artist Profile</p>
-                            <h2 class={`mt-1 ${sectionHeading}`}>About {artist.name}</h2>
-                          </div>
-                          <Show when={audience || artist.aboutMeta?.views || artist.aboutMeta?.country}>
-                            <div class="flex flex-wrap items-center gap-2">
-                              <Show when={artist.listeners}>
-                                <span class="vy-glass-pane rounded-full px-3.5 py-1.5 text-[12px] font-semibold text-white">
-                                  {artist.listeners} monthly listeners
-                                </span>
-                              </Show>
-                              <Show when={artist.subscribers}>
-                                <span class="vy-glass-pane rounded-full px-3.5 py-1.5 text-[12px] font-semibold text-white">
-                                  {artist.subscribers} subscribers
-                                </span>
-                              </Show>
-                              <Show when={artist.aboutMeta?.views}>
-                                <span class="vy-glass-pane rounded-full px-3.5 py-1.5 text-[12px] font-medium text-white/85">
-                                  {artist.aboutMeta!.views} views
-                                </span>
-                              </Show>
-                              <Show when={artist.aboutMeta?.country}>
-                                <span class="vy-glass-pane rounded-full px-3.5 py-1.5 text-[12px] font-medium text-white/85">
-                                  {artist.aboutMeta!.country}
-                                </span>
-                              </Show>
-                            </div>
-                          </Show>
-                        </div>
-
-                        <Show when={cleanDescription}>
-                          <div class="mt-4 max-w-[820px]">
-                            <p class={`type-body-tall whitespace-pre-line text-white/85 leading-relaxed ${bioExpanded() ? '' : 'line-clamp-5'}`}>
-                              {cleanDescription}
-                            </p>
-                            <Show when={cleanDescription.length > 240}>
-                              <button
-                                type="button"
-                                class="vy-chip-glass mt-2.5 inline-flex items-center rounded-full px-3.5 py-1 type-caption-1 font-semibold text-white transition-colors hover:bg-white/[0.18]"
-                                onClick={() => setBioExpanded((v) => !v)}
-                              >
-                                {bioExpanded() ? 'Show less' : 'Read more'}
-                              </button>
-                            </Show>
-                          </div>
-                        </Show>
-                      </div>
                     </div>
 
+                    <Show when={cleanDescription}>
+                      <p class="whitespace-pre-line text-[15px] leading-[1.68] text-white/88">
+                        {bioExpanded() || cleanDescription.length <= 420
+                          ? cleanDescription
+                          : `${cleanDescription.slice(0, 420).trimEnd()}…`}
+                      </p>
+                      <Show when={cleanDescription.length > 420}>
+                        <button
+                          type="button"
+                          class="mt-3 text-[13px] font-semibold text-key hover:underline"
+                          onClick={() => setBioExpanded((v) => !v)}
+                        >
+                          {bioExpanded() ? 'Show less' : 'Read more'}
+                        </button>
+                      </Show>
+                    </Show>
+
                     <Show when={(artist.links || []).length > 0}>
-                      <div class="mt-6 border-t border-white/12 pt-5">
-                        <p class="mb-3.5 type-caption-1 font-semibold uppercase tracking-[0.12em] text-white/60">
-                          Official Profiles &amp; Socials
-                        </p>
-                        <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-                          <For each={artist.links}>
-                            {(item) => {
-                              const meta = linkPlatform(item.url, item.title);
-                              let handle = '';
-                              try {
-                                const p = new URL(item.url).pathname.match(/^\/([^/]+)/)?.[1];
-                                if (p && ['instagram.com', 'x.com', 'twitter.com', 'tiktok.com', 'threads.net', 'facebook.com', 'youtube.com', 'soundcloud.com'].includes(meta.domain)) {
-                                  handle = '@' + p.replace(/^@/, '');
-                                }
-                              } catch {}
-                              return (
-                                <a
-                                  href={item.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  class="group/link vy-glass-pane flex items-center gap-3 rounded-[14px] px-3.5 py-2.5 transition-colors duration-150 hover:bg-white/[0.14]"
-                                >
-                                  <span class={`grid size-9 flex-none place-items-center rounded-[11px] backdrop-blur-md ${meta.badge}`}>
-                                    <SocialBrandGlyph kind={meta.kind} />
-                                  </span>
-                                  <span class="flex min-w-0 flex-1 flex-col">
-                                    <span class="truncate text-[13.5px] font-semibold text-white leading-tight">{meta.label}</span>
-                                    <Show when={handle || meta.domain}>
-                                      <span class="truncate text-[11.5px] text-white/65 leading-tight mt-0.5">{handle || meta.domain}</span>
-                                    </Show>
-                                  </span>
-                                  <Icon of={ArrowUpRight} size={14} class="flex-none text-white/45 transition-colors duration-150 group-hover/link:text-white" />
-                                </a>
-                              );
-                            }}
-                          </For>
-                        </div>
+                      <div class="mt-6 flex flex-wrap gap-2.5">
+                        <For each={artist.links}>
+                          {(item) => {
+                            const meta = linkPlatform(item.url, item.title);
+                            return (
+                              <a
+                                href={item.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-3.5 py-2 text-[13px] font-medium text-white/90 transition-colors hover:bg-white/[0.14]"
+                              >
+                                <SocialBrandGlyph kind={meta.kind} />
+                                <span>{meta.label}</span>
+                              </a>
+                            );
+                          }}
+                        </For>
                       </div>
                     </Show>
                   </div>

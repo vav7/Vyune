@@ -820,7 +820,7 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
           <div
             // Over everything but menus and dialogs, which portal above it. The on-dark colours come from tokens.css.
             // --art, the artwork's side: Apple's 461px at 1440px wide, and never taller than the screen leaves room for.
-            class={`fullscreen group fixed inset-0 z-[calc(var(--z-contextual-menus)-2)] isolate overflow-hidden bg-[#050505] text-primary will-change-transform [--art:min(43vw,calc(100dvh-140px),880px)] max-md:[--art:min(54vw,calc(100dvh-420px),340px)]`}
+            class={`fullscreen group fixed inset-0 z-[calc(var(--z-contextual-menus)-2)] isolate overflow-hidden bg-[#0a0a10]/55 text-primary will-change-transform [--art:min(43vw,calc(100dvh-140px),880px)] max-md:[--art:min(54vw,calc(100dvh-420px),340px)]`}
             role="dialog"
             aria-modal="true"
             aria-label="Now Playing"
