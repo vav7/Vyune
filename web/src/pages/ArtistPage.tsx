@@ -6,7 +6,7 @@ import { createEffect, createMemo, createSignal, onCleanup, Show, For } from 'so
 import { useParams } from '@solidjs/router';
 import { useQuery } from '@tanstack/solid-query';
 import { PlayIcon } from '@/components/icons/Transport';
-import { ArrowUpRight, Film, Globe, Radio, Tv } from 'lucide-solid';
+import { ArrowUpRight, Film, Globe, Info, Radio, Star, Tv } from 'lucide-solid';
 import { Icon } from '@/components/icons/Icon';
 import { Artwork } from '@/components/music/Artwork';
 import { CircleLockup, SquareLockup, TrackLockup, VideoLockup } from '@/components/music/Lockups';
@@ -311,12 +311,54 @@ export default function ArtistPage() {
           artist.thumb ||
           null;
 
+        const [favArtist, setFavArtist] = createSignal(false);
+
         return (
           <div class="relative">
             <div class="relative z-[1]">
-              {/* The hero: big, the whole motion in view, the name pinned bottom-left. */}
+              {/* Full-bleed hero with centered artist signature logo and exact 3 action buttons */}
               <div class="relative max-sm:-mt-[var(--mobile-top-bar-height)]">
-              <AppleArtistBanner name={artist.name} thumb={artist.thumb} onMotionVideo={setMotionVideo} onPalette={onArtistPalette} />
+                <AppleArtistBanner
+                  name={artist.name}
+                  thumb={artist.thumb}
+                  subtitle={audience || null}
+                  onMotionVideo={setMotionVideo}
+                  onPalette={onArtistPalette}
+                  actions={
+                    <>
+                      <button
+                        type="button"
+                        class="grid size-10 place-items-center rounded-full border border-white/25 bg-[linear-gradient(145deg,rgba(255,255,255,0.19),rgba(255,255,255,0.07))] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.15),0_3px_10px_rgba(0,0,0,0.15)] transition-all duration-150 hover:bg-white/20 active:scale-95"
+                        aria-label={`About ${artist.name}`}
+                        title={`About ${artist.name}`}
+                        onClick={() => document.getElementById('artist-about')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                      >
+                        <Icon of={Info} size={18} />
+                      </button>
+                      <button
+                        type="button"
+                        class="grid size-12 place-items-center rounded-full bg-white text-[#161616] shadow-[0_6px_22px_rgba(0,0,0,0.35)] transition-all duration-150 hover:scale-105 active:scale-95"
+                        aria-label={`Play ${artist.name}`}
+                        title={`Play ${artist.name}`}
+                        onClick={() => playList(artist.topSongs, 0)}
+                      >
+                        <PlayIcon size={20} />
+                      </button>
+                      <button
+                        type="button"
+                        class={`grid size-10 place-items-center rounded-full border border-white/25 bg-[linear-gradient(145deg,rgba(255,255,255,0.19),rgba(255,255,255,0.07))] shadow-[inset_0_1px_0_rgba(255,255,255,0.15),0_3px_10px_rgba(0,0,0,0.15)] transition-all duration-150 hover:bg-white/20 active:scale-95 ${
+                          favArtist() ? 'text-[#FF375F]' : 'text-white'
+                        }`}
+                        aria-label={favArtist() ? `Unfavorite ${artist.name}` : `Favorite ${artist.name}`}
+                        aria-pressed={favArtist()}
+                        title={favArtist() ? 'Favorited' : 'Favorite'}
+                        onClick={() => setFavArtist((v) => !v)}
+                      >
+                        <Icon of={Star} size={18} />
+                      </button>
+                    </>
+                  }
+                />
               </div>
 
               <Show when={artist.topSongs.length > 0 || newest()}>

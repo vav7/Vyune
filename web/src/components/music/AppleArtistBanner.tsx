@@ -15,7 +15,7 @@
  * the YouTube Music artist picture.
  */
 
-import { createEffect, createMemo, createSignal, onCleanup, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, onCleanup, Show, type JSX } from 'solid-js';
 import { useQuery } from '@tanstack/solid-query';
 import { api, proxiedImg } from '@/lib/api';
 import { ArtworkBackdrop } from '@/shell/ArtworkBackdrop';
@@ -87,6 +87,10 @@ interface BannerProps {
   name: string;
   /** The YouTube Music artist picture: the fallback banner. */
   thumb?: string | null;
+  /** Optional subtitle (e.g. monthly listeners / subscribers). */
+  subtitle?: string | null;
+  /** Optional action buttons rendered on the hero bar (Info, Play, Favorite). */
+  actions?: JSX.Element;
   /** Called with the playing clip once it is on screen, and null when it goes. */
   onMotionVideo?: (video: HTMLVideoElement | null) => void;
   /** The artwork the page's colour should follow while no motion is playing. */
@@ -200,15 +204,20 @@ export function AppleArtistBanner(props: BannerProps) {
   const logo = () => (art()?.logo ? proxiedImg(art()!.logo!) : null);
   const displayName = () => art()?.name || name();
 
+  const isMotion = () => !!(motionSource() && !still() && motionReady());
+
   return (
     <header
-      class="relative"
+      class="artist-banner relative"
       data-apple-banner={art() ? true : undefined}
+      data-motion={isMotion() ? 'true' : undefined}
     >
-      {/* Clean full-width hero banner: crisp HD landscape or sharp portrait over frosted backdrop, zero blurry slideshow */}
+      {/* Full-bleed hero spanning behind the sidebar so motion art fills the entire top viewport. */}
       <div
-        class="relative w-full overflow-hidden [mask-image:linear-gradient(180deg,#000_0%,#000_56%,rgba(0,0,0,0.82)_68%,rgba(0,0,0,0.52)_80%,rgba(0,0,0,0.2)_91%,transparent_100%)]"
-        style={{ 'aspect-ratio': '16 / 9', 'min-height': 'clamp(340px, 52vh, 560px)', 'max-height': '88dvh' }}
+        class="relative w-full overflow-hidden [mask-image:linear-gradient(black_65%,#000d_80%,transparent)]"
+        style={{
+          height: isMotion() ? '100dvh' : 'clamp(500px, 74vh, 780px)',
+        }}
       >
         <div class="absolute inset-0 hero-settle">
           <Show when={!stillsGone() && bannerImg()}>
@@ -224,7 +233,7 @@ export function AppleArtistBanner(props: BannerProps) {
                   decoding="async"
                   fetchpriority="high"
                   class={`absolute inset-0 z-[1] size-full transition-opacity duration-500 ${
-                    hasWide() ? 'object-cover object-[center_28%]' : 'object-contain object-center'
+                    hasWide() ? 'object-cover object-[center_32%]' : 'object-contain object-center'
                   }`}
                 />
               </>
@@ -241,7 +250,7 @@ export function AppleArtistBanner(props: BannerProps) {
               autoplay
               preload="auto"
               aria-hidden="true"
-              class={`absolute inset-0 z-[3] size-full ${wideClip() ? 'object-cover object-[center_30%]' : 'object-contain object-center'} transition-opacity duration-[1200ms] ease-in-out ${motionReady() ? 'opacity-100' : 'opacity-0'}`}
+              class={`absolute inset-0 z-[3] size-full ${wideClip() ? 'object-cover object-[center_32%]' : 'object-contain object-center'} transition-opacity duration-[450ms] ease-out ${motionReady() ? 'opacity-100' : 'opacity-0'}`}
               onPlaying={() => setMotionReady(true)}
               onCanPlay={(e) => {
                 if (tabVisible() && !still()) e.currentTarget.play().catch(() => undefined);
@@ -251,31 +260,47 @@ export function AppleArtistBanner(props: BannerProps) {
           </Show>
         </div>
 
-        {/* Soft readability scrim only along the bottom text edge */}
+        {/* Soft bottom gradient matching vyune-—-feel-every-frequency */}
         <div
-          class="pointer-events-none absolute inset-0 z-[2] bg-[linear-gradient(180deg,rgba(0,0,0,0.22)_0%,transparent_28%,transparent_54%,rgba(0,0,0,0.62)_100%)]"
+          class="pointer-events-none absolute inset-0 z-[2] bg-[linear-gradient(transparent_50%,rgba(7,7,10,0.42)_80%,rgba(7,7,10,0.72)_100%)]"
           aria-hidden="true"
         />
       </div>
 
-      {/* The name — or Apple's own typeset logo — pinned bottom-left, above the video. */}
-      <div class="pointer-events-none absolute inset-x-0 bottom-0 z-[4] flex items-end px-(--body-gutter) pb-7 text-left max-sm:pb-5 hero-name">
-        <Show when={logo()}>
-          {(logoSrc) => (
-            <img
-              src={logoSrc()}
-              alt={displayName()}
-              referrerPolicy="no-referrer"
-              decoding="async"
-              class="max-h-[clamp(60px,9.5vw,148px)] max-w-[min(72%,720px)] object-contain object-left [filter:drop-shadow(0_4px_22px_rgba(0,0,0,0.6))]"
-              style={art()?.logoAspect ? { 'aspect-ratio': String(art()!.logoAspect!) } : undefined}
-            />
-          )}
-        </Show>
-        <Show when={!logo()}>
-          <h1 class="text-[clamp(40px,7vw,104px)] leading-[0.98] font-bold tracking-[-0.035em] text-white [text-shadow:0_4px_28px_#00000099]">
-            {displayName()}
-          </h1>
+      {/* Centered artist signature logo / name + exact 3 circular action buttons */}
+      <div
+        class={`absolute inset-x-0 z-[4] flex flex-wrap items-center justify-between gap-4 px-(--body-gutter) max-sm:flex-col max-sm:items-start hero-name ${
+          isMotion() ? 'bottom-[max(15%,104px)]' : 'bottom-[8%]'
+        }`}
+      >
+        <div class="artist-credit min-w-0">
+          <Show when={logo()}>
+            {(logoSrc) => (
+              <img
+                src={logoSrc()}
+                alt={displayName()}
+                referrerPolicy="no-referrer"
+                decoding="async"
+                class="max-h-[clamp(58px,9vw,138px)] max-w-[min(72vw,680px)] object-contain object-left [filter:drop-shadow(0_4px_22px_rgba(0,0,0,0.6))]"
+                style={art()?.logoAspect ? { 'aspect-ratio': String(art()!.logoAspect!) } : undefined}
+              />
+            )}
+          </Show>
+          <Show when={!logo()}>
+            <h1 class="text-[clamp(36px,4.8vw,72px)] leading-[1.03] font-bold tracking-[-0.045em] text-white [text-shadow:0_2px_22px_rgba(0,0,0,0.45)]">
+              {displayName()}
+            </h1>
+          </Show>
+          <Show when={props.subtitle}>
+            <small class="mt-2 block text-[14px] text-white/90 [text-shadow:0_1px_6px_rgba(0,0,0,0.55)]">
+              {props.subtitle}
+            </small>
+          </Show>
+        </div>
+        <Show when={props.actions}>
+          <div class="artist-actions flex flex-none items-center gap-2.5">
+            {props.actions}
+          </div>
         </Show>
       </div>
 
