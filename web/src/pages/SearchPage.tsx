@@ -411,7 +411,7 @@ export default function SearchPage() {
       if (!text || seen.has(key)) continue;
       seen.add(key);
       out.push(text);
-      if (out.length >= 3) break;
+      if (out.length >= 6) break;
     }
     return out;
   });

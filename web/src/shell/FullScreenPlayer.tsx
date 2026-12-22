@@ -946,7 +946,7 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
                 const frame = () => (morphActive() ? morphTo()! : morphFrom()!);
                 return (
                   <div
-                    class="pointer-events-none fixed z-20 overflow-hidden bg-black/30 shadow-[0_28px_70px_rgba(0,0,0,0.65)] transition-[top,left,width,height,border-radius,box-shadow] duration-[520ms] ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[top,left,width,height,border-radius]"
+                    class="pointer-events-none fixed z-20 overflow-hidden bg-black/25 shadow-[0_28px_70px_rgba(0,0,0,0.65)] transition-[top,left,width,height,border-radius,box-shadow] duration-[420ms] ease-[cubic-bezier(0.16,1,0.3,1)] [contain:layout_paint] will-change-[top,left,width,height,border-radius]"
                     style={{
                       top: `${frame().top}px`,
                       left: `${frame().left}px`,
