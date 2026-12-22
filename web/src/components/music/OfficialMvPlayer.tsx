@@ -75,7 +75,7 @@ export function OfficialMvPlayer(props: {
   };
 
   const mvQuery = useQuery(() => ({
-    queryKey: ['mv-resolve-v10', props.track.id, props.track.title, props.track.album || '', (props.track.artists || []).join('|')],
+    queryKey: ['mv-resolve-v11', props.track.id, props.track.title, props.track.album || '', (props.track.artists || []).join('|')],
     queryFn: ({ signal }) => api.resolveMv(props.track, signal),
     enabled: !props.videoIdOverride,
     staleTime: (query) => (query.state.data?.videoId ? 24 * 60 * 60_000 : 30_000),

@@ -16,8 +16,6 @@ import { playerStore } from '@/store/player';
 import { uiStore } from '@/store/ui';
 import { PanelLeft } from 'lucide-solid';
 import { Icon } from '@/components/icons/Icon';
-import { lastArtworkColor, rememberArtworkColor, useArtworkColor } from '@/lib/artworkColor';
-import { pageArtStore } from '@/lib/pageArt';
 import { useWarmLyrics } from '@/lib/lyricsWarm';
 import { AppBackground } from '@/components/ui/glass/AppBackground';
 import { MobileTopBar } from './MobileTopBar';
@@ -49,36 +47,11 @@ function Toast() {
   );
 }
 
-// Warm default ambient jewel tones so frame 1 and empty states glow richly instead of flashing black.
-const AMBIENT = ['#5c1f35', '#23326b', '#6b2d52', '#382254'];
-
 export function Layout(props: RouteSectionProps) {
   const sidebarHidden = () => uiStore.sidebarHidden;
   useWarmLyrics();
   const location = useLocation();
   const pathname = () => location.pathname;
-
-  // Real-time artwork color extraction from current playing track or active page/hero poster.
-  // Always hold the last extracted vivid palette across transitions/clicks so UI never flashes black.
-  const currentArtwork = () => playerStore.current?.thumb ?? null;
-  const songColor = useArtworkColor(currentArtwork);
-  const pageColor = useArtworkColor(() => pageArtStore.url);
-  createEffect(() => {
-    const next = songColor() ?? pageColor();
-    if (next) rememberArtworkColor(next);
-  });
-  const activeColor = () =>
-    songColor() ??
-    pageColor() ??
-    (pageArtStore.palette?.length
-      ? { background: pageArtStore.palette[0]!, dark: true, lum: pageArtStore.lum ?? 0.25, palette: pageArtStore.palette }
-      : null) ??
-    lastArtworkColor();
-  const activePalette = () =>
-    activeColor()?.palette ??
-    (activeColor()?.background ? [activeColor()!.background] : null) ??
-    pageArtStore.palette ??
-    null;
 
   createEffect(() => {
     document.documentElement.dataset.sidebar = sidebarHidden() ? 'hidden' : 'shown';
@@ -121,15 +94,7 @@ export function Layout(props: RouteSectionProps) {
   });
 
   return (
-    <div
-      class="mc-frame"
-      style={{
-        '--amb1': activePalette()?.[0] ?? AMBIENT[0],
-        '--amb2': activePalette()?.[1] ?? AMBIENT[1],
-        '--amb3': activePalette()?.[2] ?? AMBIENT[2],
-        '--amb4': activePalette()?.[3] ?? activePalette()?.[0] ?? AMBIENT[3],
-      }}
-    >
+    <div class="mc-frame">
       <AppBackground />
       {/* The side panel slides in from beyond the right edge; never let it scroll the page. */}
       <div class="mc-col-sidebar">

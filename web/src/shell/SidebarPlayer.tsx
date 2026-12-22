@@ -18,7 +18,6 @@ import { artModeStore } from '@/store/artMode';
 import { cleanArtistDisplay } from '@/lib/artistCredits';
 import { thumbCandidates, playerStore } from '@/store/player';
 import { uiStore } from '@/store/ui';
-import { useSongTint } from '@/lib/useSongTint';
 import { ArtVolume } from './ArtControls';
 import { startDockDrag } from './dock';
 import { PlayerMenu } from './PlayerMenu';
@@ -32,14 +31,12 @@ const button = 'grid size-9 place-items-center rounded-full text-primary/90 tran
  * sidebar to throw it back to the floating bar.
  */
 export function SidebarPlayer() {
-  const songTintStyle = useSongTint();
-
   return (
     <Show when={uiStore.playerDock === 'sidebar' && playerStore.current} keyed>
       {(current) => {
         const thumb = thumbCandidates(current)[0] ?? null;
         return (
-          <div data-dock-body style={songTintStyle()} class="relative mx-3 mb-3 flex flex-col gap-1.5 will-change-transform">
+          <div data-dock-body class="relative mx-3 mb-3 flex flex-col gap-1.5 will-change-transform">
             <div
               role="separator"
               aria-label="Drag out of the sidebar to return the player to the bar"

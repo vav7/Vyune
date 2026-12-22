@@ -33,7 +33,6 @@ import { LyricsPanel, LyricPreview, LyricsProviderButton } from './LyricsPanel';
 import { ArtworkBackdrop } from './ArtworkBackdrop';
 import { UpNext } from './UpNext';
 import { useScrubber } from './useScrubber';
-import { useSongTint } from '@/lib/useSongTint';
 import { takePosterFlipRect } from '@/lib/posterMorph';
 
 /** Mirrors the already-playing background MV <video> into the 16:9 Lyrics-mode mini-player with zero extra network or decode cost. */
@@ -285,7 +284,6 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
   const [morphActive, setMorphActive] = createSignal(false);
   let morphTimer = 0;
   let morphRaf = 0;
-  const tint = useSongTint();
 
   let close!: HTMLButtonElement;
   let rootRef!: HTMLDivElement;
@@ -830,13 +828,11 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
             data-paused={!(playerStore.playing || playerStore.loading) || undefined}
             data-idle={idle() || undefined}
             ref={rootRef}
-            style={tint()}
           >
             <ArtworkBackdrop
               artworkUrl={poster()[0] ?? thumbCandidates(artworkTrack())[0] ?? current().thumb ?? null}
               fallbackUrl={current().thumb}
-              motionVideo={settled() ? motionVideo() : null}
-              mode={artModeStore.mode}
+              variant="fullscreen"
             />
 
             {/* The pull handle spans the top edge so it is easy to catch with a thumb. */}

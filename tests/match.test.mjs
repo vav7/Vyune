@@ -458,6 +458,39 @@ test('Stage 4 regressions: MV picker rejects multi-keyword banned titles, teaser
     })?.id,
     '2pIRdpQhvpU',
   );
+
+  // Official "<artist>OfficialVEVO" visualizer is accepted when no full MV exists,
+  // and always loses to a real Official Music Video when one exists.
+  const lisaVis = v(
+    'DJ4v8fUcTvA',
+    'LISA - Christmas Came Early (Visualizer)',
+    'LISAOfficialVEVO',
+    176,
+    false,
+  );
+  const lisaRealMv = v(
+    'real_lisa_mv',
+    'LISA - Christmas Came Early (Official Music Video)',
+    'LISAOfficialVEVO',
+    182,
+    false,
+  );
+  assert.equal(
+    pickBestMusicVideo([lisaVis], {
+      cleanTitle: 'Christmas Came Early',
+      cleanArtist: 'LISA',
+      targetDuration: 176,
+    })?.id,
+    'DJ4v8fUcTvA',
+  );
+  assert.equal(
+    pickBestMusicVideo([lisaVis, lisaRealMv], {
+      cleanTitle: 'Christmas Came Early',
+      cleanArtist: 'LISA',
+      targetDuration: 176,
+    })?.id,
+    'real_lisa_mv',
+  );
 });
 
 console.log(`\nmatch.test.mjs: ${passed} test groups passed`);

@@ -2297,9 +2297,11 @@ function isOfficialChannel(channel, cleanArtist, isVerifiedArtist = false) {
     const artistAlpha = normAlpha(artist);
     if (!artistAlpha) continue;
 
-    // Strict Vevo check: `<artist>vevo` / `<artist>atvevo` / `<artist>onvevo` (blocks spoofed VEVO channels)
+    // Strict Vevo check: `<artist>vevo` / `<artist>officialvevo` / `official<artist>vevo` / `atvevo` / `onvevo`
     if (
       chAlpha === `${artistAlpha}vevo` ||
+      chAlpha === `${artistAlpha}officialvevo` ||
+      chAlpha === `official${artistAlpha}vevo` ||
       chAlpha === `${artistAlpha}atvevo` ||
       chAlpha === `${artistAlpha}onvevo`
     ) {
@@ -2401,16 +2403,20 @@ export function pickBestMusicVideo(candidates, { cleanTitle, cleanArtist, album 
     if (!rawTitle || !channel) continue;
 
     // A. Reject banned types (live, lyrics, fan-made, remix, interview, etc.) unless the song itself has that word.
-    // Exception: if the artist/label explicitly titled an upload "Official (Music) Video" and it only carries
-    // `live`/`tour` (e.g. Sia's 900M-view "Official Video - Live from ... Tour"), allow it only for the original
-    // artist or label, with a heavy penalty so any studio MV always beats it.
+    // Exceptions (only from official artist/Vevo/label/OMV channels, heavily penalized so real MVs always win):
+    //   1. "Official (Music) Video" carrying only `live`/`tour`.
+    //   2. Official "(Visualizer)" uploads when no full music video exists (e.g. LISA's "Christmas Came Early").
     const isYtMusicOmv = v?._ytMusicOmv === true;
     const isExplicitOfficialVideo = /\bofficial\s*(?:music\s*)?video\b|\bofficial\s*mv\b/i.test(rawTitle);
     let isOfficialLiveVideo = false;
+    let isOfficialVisualizer = false;
     if (hasBannedMvKeyword(rawTitle, srcText)) {
       const nonLiveSrc = `${srcText} live tour`;
+      const nonVisSrc = `${srcText} visualizer visualiser`;
       if (isExplicitOfficialVideo && !hasBannedMvKeyword(rawTitle, nonLiveSrc)) {
         isOfficialLiveVideo = true;
+      } else if (!hasBannedMvKeyword(rawTitle, nonVisSrc)) {
+        isOfficialVisualizer = true;
       } else {
         continue;
       }
@@ -2493,6 +2499,16 @@ export function pickBestMusicVideo(candidates, { cleanTitle, cleanArtist, album 
     ) {
       continue;
     }
+    if (
+      isOfficialVisualizer &&
+      authority !== 'artist' &&
+      authority !== 'vevo' &&
+      authority !== 'indian_label' &&
+      authority !== 'global_label' &&
+      authority !== 'ytmusic_omv'
+    ) {
+      continue;
+    }
 
     // For label or generic verified channels, confirm primary artist OR >=2 artist tokens OR album appears in title/artists
     if (authority === 'indian_label' || authority === 'global_label' || authority === 'verified' || authority === 'ytmusic_omv') {
@@ -2543,8 +2559,9 @@ export function pickBestMusicVideo(candidates, { cleanTitle, cleanArtist, album 
       rank += Math.round(28 * Math.exp(-(diff * diff) / (2 * 45 * 45)));
     }
 
-    // Studio official MVs must always outrank an "Official Video - Live from Tour" release
+    // Studio official MVs must always outrank an "Official Video - Live from Tour" or "(Visualizer)" release
     if (isOfficialLiveVideo) rank -= 120;
+    if (isOfficialVisualizer) rank -= 130;
 
     const albTier = albumMatchInfo(rawTitle, albumInfo).tier;
     valid.push({ video: v, rank, albTier });
@@ -2558,8 +2575,8 @@ export function pickBestMusicVideo(candidates, { cleanTitle, cleanArtist, album 
 
 export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
   const rawAlbum = String(opts.album || '').trim();
-  const artistIds = Array.isArray(opts.artistIds) ? opts.artistIds.filter(Boolean) : [];
-  const targetDuration = parseFloat(opts.duration || '0') > 0 ? parseFloat(opts.duration || '0') : 0;
+  let artistIds = Array.isArray(opts.artistIds) ? opts.artistIds.filter(Boolean) : [];
+  let targetDuration = parseFloat(opts.duration || '0') > 0 ? parseFloat(opts.duration || '0') : 0;
 
   const cleanArtist = (artist || '')
     .replace(/\(.*?\)/g, '')
@@ -2571,12 +2588,19 @@ export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
   const cleanTitle = searchableTitle((title || '').replace(/[-–—]+/g, ' '), cleanArtist) || (title || '').trim();
   // Also extract franchise/movie from single titles like `Aashiq Banaya Aapne (From "Hate Story Iv")` even if `album` is empty!
   const titleFromMatch = String(title || '').match(/(?:\(|\[|\b)from\s+["'“”‘’]?([^)"'\]“”‘’]+)["'“”‘’]?/i);
-  const album = rawAlbum || (titleFromMatch?.[1]?.trim() || '');
-  const titleWordsForAlb = tokens(cleanTitle).filter((w) => w.length > 1);
-  const canonAlbumInfo = extractAlbumIdentity(album, titleWordsForAlb);
-  const searchAlbum = canonAlbumInfo.hasDistinctAlbum ? canonAlbumInfo.phrase : '';
+  let album = rawAlbum || (titleFromMatch?.[1]?.trim() || '');
 
-  const queryKey = [cleanTitle, cleanArtist, searchAlbum || album, targetDuration ? Math.round(targetDuration) : ''].join('|').toLowerCase();
+  // Always include songVideoId in cache key when present so same-title songs from different albums
+  // (e.g. "O Meri Jaan" Life In A Metro vs Tum Mile) never collide in cache.
+  const idCacheKey = songVideoId && /^[\w-]{11}$/.test(songVideoId) ? songVideoId : '';
+  const buildCacheKey = (alb, dur) => {
+    const tWords = tokens(cleanTitle).filter((w) => w.length > 1);
+    const albInfo = extractAlbumIdentity(alb, tWords);
+    const searchAlb = albInfo.hasDistinctAlbum ? albInfo.phrase : '';
+    return [idCacheKey, cleanTitle, cleanArtist, searchAlb || alb, dur ? Math.round(dur) : ''].join('|').toLowerCase();
+  };
+
+  let queryKey = buildCacheKey(album, targetDuration);
   const mvCached = mvResolveCache.get(queryKey);
   if (mvCached && Date.now() < mvCached.expiresAt) {
     return mvCached.value;
@@ -2585,30 +2609,67 @@ export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
   try {
     const yt = await getYT();
 
-    // Tier 0: Direct /next counterpartRenderer (if songVideoId is an ATV track with an OMV link)
-    const counterpartPromise =
-      songVideoId && /^[\w-]{11}$/.test(songVideoId)
+    // Tier 0: Direct /next lookup extracts authoritative album, linked artistIds, duration AND any OMV counterpartRenderer.
+    const fetchNextMeta = () =>
+      idCacheKey
         ? withTimeout(
-            yt.actions.execute('/next', { videoId: songVideoId, client: 'YTMUSIC', parse: false }),
+            yt.actions.execute('/next', { videoId: idCacheKey, client: 'YTMUSIC', parse: false }),
             2_500,
             null,
           )
             .then((res) => {
               const wrappers = collectRenderers(res?.data, 'playlistPanelVideoWrapperRenderer');
+              let counterpartId = null;
               for (const w of wrappers) {
                 const cp = w?.counterpart?.[0]?.counterpartRenderer?.playlistPanelVideoRenderer;
                 const cpId = cp?.videoId;
                 const cpType =
                   cp?.navigationEndpoint?.watchEndpoint?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig
                     ?.musicVideoType;
-                if (cpId && cpId !== songVideoId && (!cpType || cpType === 'MUSIC_VIDEO_TYPE_OMV')) {
-                  return cpId;
+                if (cpId && cpId !== idCacheKey && (!cpType || cpType === 'MUSIC_VIDEO_TYPE_OMV')) {
+                  counterpartId = cpId;
+                  break;
                 }
               }
-              return null;
+              const primary =
+                wrappers[0]?.primaryRenderer?.playlistPanelVideoRenderer ||
+                collectRenderers(res?.data, 'playlistPanelVideoRenderer')[0];
+              let nextAlbum = '';
+              const nextArtistIds = [];
+              for (const run of primary?.longBylineText?.runs || []) {
+                const ep = run?.navigationEndpoint?.browseEndpoint;
+                const pt = String(ep?.browseEndpointContextSupportedConfigs?.browseEndpointContextMusicConfig?.pageType || '').toUpperCase();
+                if (!nextAlbum && (pt.includes('ALBUM') || ep?.browseId?.startsWith('MPRE'))) {
+                  nextAlbum = String(run?.text || '').trim();
+                } else if (ep?.browseId && (pt.includes('ARTIST') || ep.browseId.startsWith('UC'))) {
+                  nextArtistIds.push(ep.browseId);
+                }
+              }
+              const lenStr = primary?.lengthText?.runs?.[0]?.text || '';
+              const nextDuration = lenStr ? parseDuration(lenStr) : 0;
+              return { counterpartId, nextAlbum, nextArtistIds, nextDuration };
             })
-            .catch(() => null)
-        : Promise.resolve(null);
+            .catch(() => ({ counterpartId: null, nextAlbum: '', nextArtistIds: [], nextDuration: 0 }))
+        : Promise.resolve({ counterpartId: null, nextAlbum: '', nextArtistIds: [], nextDuration: 0 });
+
+    // If caller didn't supply album/duration/artistIds (e.g. played from typeahead), fetch /next FIRST
+    // so album disambiguation ("Life In A Metro" vs "Tum Mile") uses the track's real YTMusic album!
+    let nextMeta = null;
+    if (idCacheKey && (!album || !artistIds.length || !targetDuration)) {
+      nextMeta = await fetchNextMeta();
+      if (!album && nextMeta.nextAlbum) album = nextMeta.nextAlbum;
+      if (!artistIds.length && nextMeta.nextArtistIds.length) artistIds = nextMeta.nextArtistIds;
+      if (!targetDuration && nextMeta.nextDuration > 0) targetDuration = nextMeta.nextDuration;
+      queryKey = buildCacheKey(album, targetDuration);
+      const enrichedHit = mvResolveCache.get(queryKey);
+      if (enrichedHit && Date.now() < enrichedHit.expiresAt) {
+        return enrichedHit.value;
+      }
+    }
+
+    const titleWordsForAlb = tokens(cleanTitle).filter((w) => w.length > 1);
+    const canonAlbumInfo = extractAlbumIdentity(album, titleWordsForAlb);
+    const searchAlbum = canonAlbumInfo.hasDistinctAlbum ? canonAlbumInfo.phrase : '';
 
     // Tier 1: YouTube Music's Videos filter shelf (OMV) + Tier 2: Google-style YouTube official MV queries
     const primaryArtist = cleanArtist.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].trim() || cleanArtist;
@@ -2620,11 +2681,12 @@ export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
       `${primaryArtist} ${cleanTitle} official music video`.trim(),
     ];
 
-    const [counterpartId, ytmVideos, ...settled] = await Promise.all([
-      counterpartPromise,
+    const [resolvedNext, ytmVideos, ...settled] = await Promise.all([
+      nextMeta ? Promise.resolve(nextMeta) : fetchNextMeta(),
       ytMusicPromise,
       ...queries.map((q) => yt.search(q, { type: 'video' }).catch(() => null)),
     ]);
+    const counterpartId = resolvedNext?.counterpartId || null;
 
     if (counterpartId) {
       const cpInfo = await yt.getBasicInfo(counterpartId).catch(() => null);

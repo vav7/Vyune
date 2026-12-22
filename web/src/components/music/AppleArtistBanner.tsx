@@ -18,7 +18,7 @@
 import { createEffect, createMemo, createSignal, onCleanup, Show } from 'solid-js';
 import { useQuery } from '@tanstack/solid-query';
 import { api, proxiedImg } from '@/lib/api';
-import { ImageFrost } from './ImageFrost';
+import { ArtworkBackdrop } from '@/shell/ArtworkBackdrop';
 import { attachHlsClip, type ClipHandle } from '@/lib/hlsClip';
 import { useTier } from '@/lib/perf';
 import type { AppleArtistArt } from '@/lib/types';
@@ -215,7 +215,7 @@ export function AppleArtistBanner(props: BannerProps) {
             {(src) => (
               <>
                 <Show when={!hasWide()}>
-                  <ImageFrost src={primaryBanner()!} dim={0.34} />
+                  <ArtworkBackdrop artworkUrl={primaryBanner()!} variant="inline" />
                 </Show>
                 <img
                   src={src()}

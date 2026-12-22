@@ -1,28 +1,18 @@
-/* search.js — the Search tab's engine: YouTube Music search,
+/* search.js — the Search tab's engine: direct YouTube Music InnerTube search,
  * continuation, suggestions and typeahead.
  *
- * What it does, and deliberately does NOT do:
- *   • Asks YouTube Music for exactly what was typed, with the filter chip's own
- *     protobuf `params` (All / Songs / Videos / Albums / Artists / Playlists).
- *   • Keeps YouTube's order. Nothing here scores, boosts, "ranks" or drops rows
- *     by popularity: the first row is the promoted top result YouTube chose.
- *   • Pages with the response's own continuation token, so the list can grow
- *     as it is scrolled.
- *   • Typeahead is two cheap calls: `music/get_search_suggestions` for the
- *     completions, and an unfiltered search for the live song/artist rows.
- *
- * Row shapes returned to the client:
- *   { kind: 'top',    track }               the promoted song on the All page
- *   { kind: 'track',  track }               a song / video
- *   { kind: 'browse', item: Card }          an artist / album / playlist
- *   (a promoted artist/album/playlist card is { kind:'browse', item, top:true })
+ * Exact JS port of vyune-—-feel-every-frequency/server/search.ts:
+ *   • Calls music.youtube.com/youtubei/v1 directly with client WEB_REMIX.
+ *   • Keeps YouTube Music's own order (no multi-API mixing, no re-ranking).
+ *   • Uses anonymous requests for live typeahead so results match YTMusic cleanly.
+ *   • Pages with the response's own continuation token.
+ *   • Preserves distinct videoIds (e.g. "O Meri Jaan" Life in a Metro vs Tum Mile).
  */
 
-import { collectRenderers, getYT, kindForBrowseId, parseDuration, pickThumb } from './yt.js';
-import { searchableTitle } from './match.js';
-import { safeFetch, UA, withTimeout } from './cache.js';
+import { createHash } from 'node:crypto';
+import { collectRenderers, kindForBrowseId, parseDuration, pickThumb } from './yt.js';
+import { safeFetch, UA } from './cache.js';
 
-/** SearchFilter: the label and the `params` YouTube filters with. */
 export const SEARCH_FILTERS = {
   all: null,
   songs: 'EgWKAQIIAWoKEAkQChAFEAMQBA==',
@@ -34,7 +24,7 @@ export const SEARCH_FILTERS = {
 
 export const normalizeFilter = (value) => {
   const key = String(value || 'all').toLowerCase();
-  return key in SEARCH_FILTERS ? key : 'all';
+  return Object.hasOwn(SEARCH_FILTERS, key) ? key : 'all';
 };
 
 /* ------------------------------------------------------------------ */
@@ -45,7 +35,6 @@ const runsText = (node) =>
   node?.runs ? node.runs.map((run) => run.text || '').join('') : node?.simpleText || '';
 
 const DURATION = /^\d{1,2}(?::\d{2}){1,2}$/;
-const TALLY = /^[\d.,]+\s*[kmb]?\s*(?:views?|plays?|listeners?|subscribers?|monthly audience|streams?)\b/i;
 const VIDEO_WORD = /\bvideos?\b/i;
 const TYPE_WORDS = new Set(['song', 'video', 'episode', 'single', 'album', 'ep', 'playlist', 'artist', 'podcast', 'profile']);
 
@@ -63,16 +52,36 @@ export function isNotArtist(part) {
   return false;
 }
 
+function splitArtists(raw = '') {
+  return String(raw || '')
+    .split(/\s*(?:,|&|\b(?:feat|ft|featuring|with)\.?)\s*/i)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 const pageTypeOf = (endpoint) =>
   String(
     endpoint?.browseEndpointContextSupportedConfigs?.browseEndpointContextMusicConfig?.pageType || '',
   ).toUpperCase();
 
+/** BitChord's explicit video-type check; returns null when InnerTube omits it. */
+function watchVideoFlag(videoType) {
+  if (videoType === 'MUSIC_VIDEO_TYPE_OMV' || videoType === 'MUSIC_VIDEO_TYPE_UGC') return true;
+  if (videoType === 'MUSIC_VIDEO_TYPE_ATV') return false;
+  return null;
+}
+
 /** A catalogue song's art is square; a music-video upload's is widescreen. */
 function isNotSquare(thumbs) {
   const best = [...(thumbs || [])].sort((a, b) => (b.width || 0) - (a.width || 0))[0];
   if (!best?.width || !best?.height) return false;
-  return Math.abs(best.width / best.height - 1) > 0.06;
+  const ratio = best.width / best.height;
+  return ratio < 0.85 || ratio > 1.15;
+}
+
+function pickOriginalThumb(thumbs) {
+  const best = [...(thumbs || [])].sort((a, b) => (b.width || 0) - (a.width || 0))[0];
+  return best?.url || pickThumb(thumbs);
 }
 
 function hasExplicitBadge(renderer) {
@@ -82,24 +91,73 @@ function hasExplicitBadge(renderer) {
   );
 }
 
-/** The artists and album a run list links out to. */
+function splitBylineSegments(runs = []) {
+  const segments = [[]];
+  for (const run of runs) {
+    const text = typeof run?.text === 'string' ? run.text : '';
+    if (!text.includes('•')) {
+      segments[segments.length - 1].push(run);
+      continue;
+    }
+    const pieces = text.split('•');
+    pieces.forEach((piece, index) => {
+      if (index > 0) segments.push([]);
+      if (piece) segments[segments.length - 1].push({ ...run, text: piece });
+    });
+  }
+  return segments;
+}
+
+/** The artists and album a run list links out to, keeping unlinked co-artists in the artist segment. */
 function creditsOf(runs = []) {
   const artists = [];
   const artistIds = [];
   let album = null;
   let albumId = null;
-  for (const run of runs) {
+
+  const isArtistRun = (run) => {
     const endpoint = run?.navigationEndpoint?.browseEndpoint;
     const id = endpoint?.browseId;
-    if (!id || !run.text || isNotArtist(run.text)) continue;
+    const text = String(run?.text || '').trim();
+    if (!id || !text) return false;
     const type = pageTypeOf(endpoint);
-    if (type.includes('ARTIST') || (!type && id.startsWith('UC'))) {
-      artists.push(run.text.trim());
-      artistIds.push(id);
-    } else if (type.includes('ALBUM') || id.startsWith('MPRE') || id.startsWith('FEmusic_library_album')) {
-      if (!albumId) {
-        album = run.text.trim();
-        albumId = id;
+    return (type.includes('ARTIST') || (!type && id.startsWith('UC'))) && !isNotArtist(text);
+  };
+
+  const isAlbumRun = (run) => {
+    const endpoint = run?.navigationEndpoint?.browseEndpoint;
+    const id = endpoint?.browseId;
+    if (!id || !run?.text) return false;
+    const type = pageTypeOf(endpoint);
+    return type.includes('ALBUM') || id.startsWith('MPRE') || id.startsWith('FEmusic_library_album');
+  };
+
+  for (const segment of splitBylineSegments(runs)) {
+    const hasLinkedArtist = segment.some(isArtistRun);
+    for (const run of segment) {
+      const endpoint = run?.navigationEndpoint?.browseEndpoint;
+      const id = endpoint?.browseId;
+      const rawText = String(run?.text || '');
+      const text = rawText.trim();
+      if (!text) continue;
+      if (id && isAlbumRun(run)) {
+        if (!albumId) {
+          album = text;
+          albumId = id;
+        }
+        continue;
+      }
+      if (id && isArtistRun(run)) {
+        artists.push(text);
+        artistIds.push(id);
+        continue;
+      }
+      if (hasLinkedArtist && !id) {
+        for (const part of splitArtists(rawText)) {
+          if (isNotArtist(part)) continue;
+          artists.push(part);
+          artistIds.push(null);
+        }
       }
     }
   }
@@ -109,7 +167,7 @@ function creditsOf(runs = []) {
 function splitByline(runs = []) {
   const text = runs.map((run) => run.text || '').join('');
   const parts = text
-    .split(/\s*[•·|]\s*/)
+    .split(/\s*•\s*/)
     .map((part) => part.trim())
     .filter(Boolean);
   const rowType = parts.map((part) => part.toLowerCase()).find((part) => TYPE_WORDS.has(part)) || null;
@@ -118,11 +176,28 @@ function splitByline(runs = []) {
   return { parts, rowType, plainArtist, duration };
 }
 
-function trackFrom({ id, title, byline, thumbs, fixedDuration, explicit, fallback }) {
+function watchVideoTypeOf(renderer) {
+  const own =
+    renderer?.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer
+      ?.playNavigationEndpoint?.watchEndpoint?.watchEndpointMusicSupportedConfigs
+      ?.watchEndpointMusicConfig?.musicVideoType ||
+    renderer?.navigationEndpoint?.watchEndpoint?.watchEndpointMusicSupportedConfigs
+      ?.watchEndpointMusicConfig?.musicVideoType ||
+    renderer?.onTap?.watchEndpoint?.watchEndpointMusicSupportedConfigs
+      ?.watchEndpointMusicConfig?.musicVideoType ||
+    renderer?.onTap?.watchEndpoint?.musicVideoType ||
+    renderer?.musicVideoType ||
+    null;
+  if (typeof own === 'string' && own) return own;
+  const nested = collectRenderers(renderer, 'musicVideoType')[0];
+  return typeof nested === 'string' && nested ? nested : null;
+}
+
+function trackFrom({ id, title, byline, thumbs, fixedDuration = null, explicit, fallback = null, videoType = null }) {
   const { rowType, plainArtist, duration } = splitByline(byline);
   if (rowType === 'episode' || rowType === 'podcast') return null;
   const linked = creditsOf(byline);
-  const fb = fallback || {};
+  const fb = fallback || { artistId: '', artistName: '' };
   const validLinkedArtists = linked.artists.filter((a) => !isNotArtist(a));
   const validFbArtist = fb.artistName && !isNotArtist(fb.artistName) ? fb.artistName : null;
   const validPlainArtist = plainArtist && !isNotArtist(plainArtist) ? plainArtist : null;
@@ -139,7 +214,8 @@ function trackFrom({ id, title, byline, thumbs, fixedDuration, explicit, fallbac
     : validFbArtist && fb.artistId
       ? [fb.artistId]
       : [];
-  const video = rowType === 'video' || isNotSquare(thumbs);
+  const video = watchVideoFlag(videoType) ?? (rowType === 'video' || isNotSquare(thumbs));
+  const musicVideoType = typeof videoType === 'string' && videoType ? videoType : null;
   return {
     id,
     source: 'yt',
@@ -149,18 +225,17 @@ function trackFrom({ id, title, byline, thumbs, fixedDuration, explicit, fallbac
     album: linked.album,
     albumId: linked.albumId,
     duration: parseDuration(duration || fixedDuration || ''),
-    thumb: pickThumb(thumbs),
+    thumb: video ? pickOriginalThumb(thumbs) : pickThumb(thumbs),
     explicit: !!explicit,
     channel: video && validPlainArtist ? validPlainArtist : null,
-    // A music-video upload is somebody's copy: the stream resolver sends it
-    // through the catalogue matcher before playing it.
+    musicVideoType,
     isUpload: video,
     isVideo: video,
+    mvVideoId: musicVideoType === 'MUSIC_VIDEO_TYPE_OMV' ? id : null,
   };
 }
 
-/** One `musicResponsiveListItemRenderer` as a song row, or null. */
-function parseTrackRow(renderer, fallback) {
+function parseTrackRow(renderer, fallback = null) {
   const id =
     renderer?.playlistItemData?.videoId ||
     renderer?.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer
@@ -182,8 +257,9 @@ function parseTrackRow(renderer, fallback) {
     id,
     title,
     byline,
+    videoType: watchVideoTypeOf(renderer),
     thumbs: renderer.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails,
-    fixedDuration,
+    fixedDuration: fixedDuration || null,
     explicit: hasExplicitBadge(renderer),
     fallback,
   });
@@ -193,23 +269,22 @@ function browseKind(pageType, id) {
   if (pageType.includes('ALBUM')) return 'album';
   if (pageType.includes('ARTIST')) return 'artist';
   if (pageType.includes('PLAYLIST')) return 'playlist';
-  return kindForBrowseId(id) || null;
+  const inferred = kindForBrowseId(id);
+  return inferred === 'album' || inferred === 'artist' || inferred === 'playlist' ? inferred : null;
 }
 
-/** An artist / album / playlist row, or null when the row is a song (or a dead end). */
 function parseBrowseRow(renderer) {
   const endpoint = renderer?.navigationEndpoint?.browseEndpoint;
   const id = endpoint?.browseId;
   if (!id) return null;
   const pageType = pageTypeOf(endpoint);
-  // Uploads YouTube never matched to the catalogue ("Episode" pages) are not music.
   if (pageType.includes('NON_MUSIC_AUDIO_TRACK') || pageType.includes('PODCAST')) return null;
   const columns = renderer.flexColumns || [];
   const title = runsText(columns[0]?.musicResponsiveListItemFlexColumnRenderer?.text).trim();
   if (!title) return null;
   const subtitle = runsText(columns[1]?.musicResponsiveListItemFlexColumnRenderer?.text).trim();
-  // "Daily Top Music Videos" style compilations open onto nothing playable.
-  if (VIDEO_WORD.test(title) || VIDEO_WORD.test(subtitle)) return null;
+  // "Daily Top Music Videos" style playlists open onto nothing playable; albums named "Video Games" are real releases.
+  if (pageType.includes('PLAYLIST') && (VIDEO_WORD.test(title) || VIDEO_WORD.test(subtitle))) return null;
   const kind = browseKind(pageType, id);
   if (!kind) return null;
   return {
@@ -221,7 +296,6 @@ function parseBrowseRow(renderer) {
   };
 }
 
-/** The promoted card at the top of the All page, when it is a song. */
 function parseCardSong(card) {
   const id = card?.onTap?.watchEndpoint?.videoId;
   if (!id) return null;
@@ -230,13 +304,13 @@ function parseCardSong(card) {
   return trackFrom({
     id,
     title,
+    videoType: watchVideoTypeOf(card),
     byline: card.subtitle?.runs || [],
     thumbs: card.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails,
     explicit: hasExplicitBadge({ subtitleBadges: card.subtitleBadges }),
   });
 }
 
-/** The promoted card when it is an artist, album or playlist. */
 function parseCardBrowse(card) {
   const endpoint = card?.onTap?.browseEndpoint;
   const id = endpoint?.browseId;
@@ -246,7 +320,7 @@ function parseCardBrowse(card) {
   const title = runsText(card.title).trim();
   if (!title) return null;
   const subtitle = runsText(card.subtitle).trim();
-  if (VIDEO_WORD.test(title) || VIDEO_WORD.test(subtitle)) return null;
+  if (pageType.includes('PLAYLIST') && (VIDEO_WORD.test(title) || VIDEO_WORD.test(subtitle))) return null;
   const kind = browseKind(pageType, id);
   if (!kind) return null;
   return {
@@ -258,11 +332,6 @@ function parseCardBrowse(card) {
   };
 }
 
-/**
- * Who the song rows hung under an *artist* card are by. They say only
- * "Song • 3:16": the credit is on the card, stated once. (A song card's own
- * rows are other people's uploads, so they get no borrowed credit.)
- */
 function cardCredit(card) {
   const endpoint = card?.onTap?.browseEndpoint;
   if (!endpoint || !pageTypeOf(endpoint).includes('ARTIST')) return null;
@@ -271,7 +340,6 @@ function cardCredit(card) {
   return { artistId: endpoint.browseId, artistName: name };
 }
 
-/** The next-page token, read at exactly the depths YouTube uses. */
 export function continuationToken(root) {
   const endpoint = collectRenderers(root, 'continuationItemRenderer')[0]?.continuationEndpoint;
   const direct = endpoint?.continuationCommand?.token;
@@ -282,37 +350,12 @@ export function continuationToken(root) {
   return collectRenderers(root, 'nextContinuationData')[0]?.continuation || null;
 }
 
-/**
- * One page of search rows plus the token for the next one.
- * `includeVideos` is true only on the Videos filter: the mixed pages stay
- * music-only and music-video uploads belong to the Videos chip alone.
- */
 export function parseSearchPage(data, { includeVideos = false } = {}) {
   const rows = [];
   const seen = new Set();
-  const seenSongs = new Set();
-
-  const normalizeSongKey = (track) => {
-    if (!track?.title) return null;
-    const primaryArtist = String(track.artists?.[0] || track.artist || '')
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}]/gu, '')
-      .trim();
-    const titleKey = searchableTitle(track.title, track.artists?.[0] || track.artist || '')
-      .replace(/[^\p{L}\p{N}]/gu, '')
-      .trim();
-    if (!titleKey) return null;
-    return `${titleKey}|${primaryArtist}|${track.explicit ? 'e' : 'c'}`;
-  };
 
   const push = (row, key) => {
     if (!key || seen.has(key)) return;
-    const track = row.track;
-    if (track) {
-      const songKey = normalizeSongKey(track);
-      if (songKey && seenSongs.has(songKey)) return;
-      if (songKey) seenSongs.add(songKey);
-    }
     seen.add(key);
     rows.push(row);
   };
@@ -328,7 +371,6 @@ export function parseSearchPage(data, { includeVideos = false } = {}) {
     if (item) push({ kind: 'browse', item, top: true }, `b:${item.id}`);
   }
 
-  // Rows inside an artist's promoted card, matched by identity below.
   const borrowed = new Map();
   for (const card of cards) {
     const credit = cardCredit(card);
@@ -337,20 +379,17 @@ export function parseSearchPage(data, { includeVideos = false } = {}) {
   }
 
   for (const renderer of collectRenderers(data, 'musicResponsiveListItemRenderer')) {
-    // Browse rows first: an album row also carries a "play album" videoId in
-    // its overlay, so checking for a track first would misread it as a song.
     const item = parseBrowseRow(renderer);
     if (item) {
       push({ kind: 'browse', item }, `b:${item.id}`);
       continue;
     }
-    const track = parseTrackRow(renderer, borrowed.get(renderer));
+    const track = parseTrackRow(renderer, borrowed.get(renderer) || null);
     if (track && track.isVideo === includeVideos) push({ kind: 'track', track }, `v:${track.id}`);
   }
   return { rows, continuation: continuationToken(data) };
 }
 
-/** The completions out of a `music/get_search_suggestions` response. */
 export function parseSearchSuggestions(data) {
   const out = [];
   for (const renderer of collectRenderers(data, 'searchSuggestionRenderer')) {
@@ -362,21 +401,135 @@ export function parseSearchSuggestions(data) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Network                                                              */
+/* Network — direct music.youtube.com/youtubei/v1 (WEB_REMIX parity)   */
 /* ------------------------------------------------------------------ */
 
-async function rawSearch(query, params, ms = 6000) {
-  const yt = await getYT().catch(() => null);
-  if (!yt) return null;
-  const response = await withTimeout(
-    yt.actions.execute('/search', { query, ...(params ? { params } : {}), client: 'YTMUSIC' }),
-    ms,
-    null,
-  ).catch(() => null);
-  return response?.data || null;
+const MUSIC_ORIGIN = 'https://music.youtube.com';
+const MUSIC_BASE = `${MUSIC_ORIGIN}/youtubei/v1`;
+const FALLBACK_CLIENT_VERSION = '1.20250101.01.00';
+const CLIENT_VERSION_TTL_MS = 6 * 60 * 60_000;
+const FALLBACK_VERSION_TTL_MS = 5 * 60_000;
+const SAPISID_NAMES = ['SAPISID', '__Secure-3PAPISID', '__Secure-1PAPISID'];
+
+let cachedClientVersion = null;
+let clientVersionInflight = null;
+
+async function getClientVersion() {
+  if (cachedClientVersion && cachedClientVersion.expiresAt > Date.now()) {
+    return cachedClientVersion.value;
+  }
+  if (clientVersionInflight) return clientVersionInflight;
+  clientVersionInflight = (async () => {
+    try {
+      const response = await safeFetch(MUSIC_ORIGIN, {
+        timeout: 4000,
+        headers: {
+          'User-Agent': UA,
+          'Accept-Language': 'en-US,en;q=0.9',
+        },
+      });
+      if (response?.ok) {
+        const html = await response.text();
+        const match = html.match(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/);
+        if (match?.[1]) {
+          cachedClientVersion = { value: match[1], expiresAt: Date.now() + CLIENT_VERSION_TTL_MS };
+          return match[1];
+        }
+      }
+    } catch {
+      /* fall back */
+    } finally {
+      clientVersionInflight = null;
+    }
+    if (cachedClientVersion) return cachedClientVersion.value;
+    cachedClientVersion = { value: FALLBACK_CLIENT_VERSION, expiresAt: Date.now() + FALLBACK_VERSION_TTL_MS };
+    return FALLBACK_CLIENT_VERSION;
+  })();
+  return clientVersionInflight;
 }
 
-/** First page for `query` under `filter`. null means YouTube did not answer. */
+function sapisidFrom(cookieHeader) {
+  const jar = new Map();
+  for (const entry of cookieHeader.split(';')) {
+    const idx = entry.indexOf('=');
+    if (idx <= 0) continue;
+    const name = entry.slice(0, idx).trim();
+    const value = entry.slice(idx + 1).trim();
+    if (name && value) jar.set(name, value);
+  }
+  for (const name of SAPISID_NAMES) {
+    const value = jar.get(name);
+    if (value) return value;
+  }
+  return null;
+}
+
+function sapisidHash(sapisid, origin = MUSIC_ORIGIN) {
+  const timestamp = Math.floor(Date.now() / 1000);
+  const digest = createHash('sha1').update(`${timestamp} ${sapisid} ${origin}`).digest('hex');
+  return `SAPISIDHASH ${timestamp}_${digest}`;
+}
+
+async function postMusic(endpoint, bodyExtras, { query, timeoutMs = 6000, anonymous = false } = {}) {
+  const clientVersion = await getClientVersion();
+  const url = new URL(`${MUSIC_BASE}/${endpoint}`);
+  url.searchParams.set('prettyPrint', 'false');
+  url.searchParams.set('hl', 'en');
+  if (query) {
+    for (const [key, value] of Object.entries(query)) {
+      url.searchParams.set(key, value);
+    }
+  }
+  const headers = {
+    'Content-Type': 'application/json',
+    Origin: MUSIC_ORIGIN,
+    'X-Origin': MUSIC_ORIGIN,
+    Referer: `${MUSIC_ORIGIN}/`,
+    'X-YouTube-Client-Name': '67',
+    'X-YouTube-Client-Version': clientVersion,
+    'Accept-Language': 'en-US,en;q=0.9',
+    'User-Agent': UA,
+  };
+  const cookie = !anonymous ? process.env.YT_COOKIE?.trim() : '';
+  if (cookie) {
+    headers.Cookie = cookie;
+    const sapisid = sapisidFrom(cookie);
+    if (sapisid) headers.Authorization = sapisidHash(sapisid);
+  }
+  try {
+    const response = await fetch(url.toString(), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        context: {
+          client: {
+            clientName: 'WEB_REMIX',
+            clientVersion,
+            hl: 'en',
+            gl: 'US',
+          },
+          user: { lockedSafetyMode: false },
+          request: { useSsl: true },
+        },
+        ...bodyExtras,
+      }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) return null;
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+async function rawSearch(query, params, ms = 6000, anonymous = false) {
+  return postMusic(
+    'search',
+    { query, ...(params ? { params } : {}) },
+    { timeoutMs: ms, anonymous },
+  );
+}
+
 export async function searchPage(query, filter = 'all') {
   const name = normalizeFilter(filter);
   const data = await rawSearch(query, SEARCH_FILTERS[name]);
@@ -384,58 +537,32 @@ export async function searchPage(query, filter = 'all') {
   return parseSearchPage(data, { includeVideos: name === 'videos' });
 }
 
-/** The page after `token`. null means YouTube did not answer. */
 export async function searchContinuation(token, filter = 'all') {
-  const yt = await getYT().catch(() => null);
-  if (!yt) return null;
-  const response = await withTimeout(
-    yt.actions.execute('/search', { token, client: 'YTMUSIC' }),
-    6000,
-    null,
-  ).catch(() => null);
-  if (!response?.data) return null;
-  return parseSearchPage(response.data, { includeVideos: normalizeFilter(filter) === 'videos' });
+  const data = await postMusic(
+    'search',
+    { continuation: token },
+    {
+      query: { ctoken: token, continuation: token, type: 'next' },
+      timeoutMs: 6000,
+    },
+  );
+  if (!data) return null;
+  const name = normalizeFilter(filter);
+  return parseSearchPage(data, { includeVideos: name === 'videos' });
 }
 
-/** What YouTube Music's own search box completes `input` to. */
 export async function searchSuggestions(input) {
-  try {
-    const yt = await getYT();
-    const response = await withTimeout(
-      yt.actions.execute('/music/get_search_suggestions', { input, client: 'YTMUSIC' }),
-      3500,
-      null,
-    ).catch(() => null);
-    const items = response?.data ? parseSearchSuggestions(response.data) : [];
-    if (items.length) return items;
-  } catch {
-    /* fall through to the public endpoint */
-  }
-  return publicSuggestions(input);
+  const data = await postMusic(
+    'music/get_search_suggestions',
+    { input },
+    { timeoutMs: 3500 },
+  );
+  return data ? parseSearchSuggestions(data) : [];
 }
 
-/** YouTube's public type-ahead endpoint, for the days the InnerTube one is silent. */
-async function publicSuggestions(query) {
-  try {
-    const url = `https://suggestqueries-clients6.youtube.com/complete/search?client=youtube&ds=yt&hl=en&q=${encodeURIComponent(query)}`;
-    const response = await safeFetch(url, { timeout: 2500, headers: { 'user-agent': UA } });
-    if (!response?.ok) return [];
-    const text = await response.text();
-    const start = text.indexOf('[');
-    const end = text.lastIndexOf(']');
-    if (start < 0 || end < 0) return [];
-    const rows = JSON.parse(text.slice(start, end + 1))?.[1];
-    return (Array.isArray(rows) ? rows : [])
-      .map((row) => (Array.isArray(row) ? row[0] : row))
-      .filter((text) => typeof text === 'string' && text.trim())
-      .map((text) => text.trim());
-  } catch {
-    return [];
-  }
-}
-
-/** Live media rows for the typeahead: the mixed search, first page only. */
+/** Live media rows for the typeahead: anonymous mixed search in YTMusic's exact order. */
 export async function searchTypeahead(input) {
-  const page = await searchPage(input, 'all');
-  return page ? page.rows : null;
+  const data = await rawSearch(input, null, 6000, true);
+  if (!data) return null;
+  return parseSearchPage(data, { includeVideos: false }).rows;
 }

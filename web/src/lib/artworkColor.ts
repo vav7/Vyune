@@ -15,7 +15,7 @@ export interface ArtworkColor {
 
 const cache = new Map<string, ArtworkColor>();
 const pending = new Map<string, Promise<ArtworkColor>>();
-const STORAGE_PREFIX = 'vyune-artwork-color-v5:';
+const STORAGE_PREFIX = 'vyune-artwork-color-v6:';
 
 /** Every size of one picture is one colour: key on the 16px copy that is measured. */
 const colorKey = (url: string) => sizedArtwork(url, 16);
@@ -78,8 +78,8 @@ function deepTone(r: number, g: number, b: number): string {
     hue *= 60;
   }
   const rawSat = chroma === 0 ? 0 : chroma / (1 - Math.abs(2 * l - 1));
-  const sat = rawSat < 0.05 ? rawSat : Math.min(0.98, rawSat * 1.54 + 0.2);
-  const light = Math.min(0.46, Math.max(0.24, l * 0.88));
+  const sat = Math.min(0.9, rawSat * 1.2 + 0.12);
+  const light = Math.min(0.34, Math.max(0.16, l * 0.7));
   const c = (1 - Math.abs(2 * light - 1)) * sat;
   const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
   const m = light - c / 2;
@@ -118,9 +118,19 @@ function paletteOf(data: Uint8ClampedArray): string[] {
 async function measure(url: string): Promise<ArtworkColor> {
   const image = new Image();
   image.decoding = 'async';
-  // 16px is enough for four 4x4 corner samples. The download is tiny.
-  image.src = proxiedImg(sizedArtwork(url, 32));
-  await image.decode();
+  // Apple artwork supports anonymous CORS. Keep the image proxy as a fallback.
+  const source = colorKey(url);
+  if (/^https:\/\/[^/]+\.mzstatic\.com\//i.test(source)) {
+    image.crossOrigin = 'anonymous';
+    image.src = source;
+    await image.decode().catch(() => {
+      image.src = proxiedImg(source);
+      return image.decode();
+    });
+  } else {
+    image.src = proxiedImg(source);
+    await image.decode();
+  }
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 32;
   const context = canvas.getContext('2d', { willReadFrequently: true })!;
@@ -169,17 +179,11 @@ async function measure(url: string): Promise<ArtworkColor> {
     hue *= 60;
   }
   const rawSat = chroma === 0 ? 0 : chroma / (1 - Math.abs(2 * lightness - 1));
-  if (rawSat < 0.08) {
-    return {
-      background: palette[0] ?? 'rgb(18, 18, 20)',
-      dark: true,
-      lum: lightness,
-      palette: palette.length ? palette : undefined,
-    };
-  }
-  // Rich, vivid edge tones that shine cleanly through frosted glass without grey/muddy wash.
-  const sat = Math.min(0.98, rawSat * 1.52 + 0.18);
-  const light = Math.min(0.45, Math.max(0.22, lightness * 0.84));
+  // Greys stay grey; colours gain a touch so a deep tone still reads as the poster's.
+  const sat = rawSat < 0.06 ? rawSat : Math.min(0.88, rawSat * 1.15 + 0.08);
+  // Deep but alive: a colourful poster keeps its hue at a rich mid-dark; a pale
+  // one is brought down to the same depth rather than left to glare.
+  const light = Math.min(0.3, Math.max(0.13, lightness * 0.62));
   const c = (1 - Math.abs(2 * light - 1)) * sat;
   const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
   const m = light - c / 2;

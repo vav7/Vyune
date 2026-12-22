@@ -25,7 +25,6 @@ import { isNotArtist } from './yt.js';
 import * as saavn from './saavn.js';
 import { artistImages } from './artistimages.js';
 import { normalizeFilter, searchContinuation, searchPage, searchSuggestions, searchTypeahead } from './search.js';
-import { mergeSearchPages } from './search-quality.js';
 import { identify } from './identify.js';
 import { registerProxies, streamMedia } from './proxy.js';
 import { globalTopTracks, globalChartPlaylists } from './globalcharts.js';
@@ -150,15 +149,13 @@ app.get('/api/search/more', async (c) => {
   return c.json({ filter, ...page });
 });
 
-/** GET /api/search/typeahead?q= — live song/artist/album rows while typing. */
+/** GET /api/search/typeahead?q= — live song/artist/album rows in YouTube Music's own order. */
 app.get('/api/search/typeahead', async (c) => {
   const q = String(c.req.query('q') || '').trim();
   if (!q) return c.json({ rows: [] });
   const rows = await suggestCache.resolve(`ta:${q.toLowerCase()}`, async () => {
     const found = await searchTypeahead(q);
-    if (!found?.length) return null; // an empty answer is a hiccup, never kept
-    const ranked = mergeSearchPages([found], q);
-    return ranked.length ? ranked : found;
+    return found?.length ? found : null; // an empty answer is a hiccup, never kept
   });
   return c.json({ rows: rows || [] });
 });
