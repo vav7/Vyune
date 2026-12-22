@@ -440,6 +440,24 @@ test('Stage 4 regressions: MV picker rejects multi-keyword banned titles, teaser
     })?.id,
     'tmr_mv',
   );
+
+  // Parenthesized version tags in MV title ("Daddy Cool (KING Version) | Cast...") must match "Daddy Cool - KING Version"
+  const daddyCoolKingMv = v(
+    '2pIRdpQhvpU',
+    'Daddy Cool (KING Version) | Shah Rukh Khan, Kareena | Sachin-Jigar, Arijit, Boney M, Shilpa, Kumaar',
+    'T-Series',
+    105,
+    false,
+  );
+  assert.equal(
+    pickBestMusicVideo([daddyCoolKingMv], {
+      cleanTitle: 'Daddy Cool KING Version',
+      cleanArtist: 'Sachin-Jigar, Arijit Singh, Shilpa Rao',
+      album: 'King',
+      targetDuration: 201,
+    })?.id,
+    '2pIRdpQhvpU',
+  );
 });
 
 console.log(`\nmatch.test.mjs: ${passed} test groups passed`);

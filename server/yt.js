@@ -2447,13 +2447,14 @@ export function pickBestMusicVideo(candidates, { cleanTitle, cleanArtist, album 
 
     // For pipe-delimited titles ("Song Name | Movie | Singer"), the song's title words must appear
     // in the primary title segment (not solely inside a movie/album name after `|`).
+    let primarySeg = rawTitle;
     if (rawTitle.includes('|')) {
       const segments = rawTitle.split('|').map((s) => s.trim()).filter(Boolean);
       const COLLAB_TOKENS = new Set(['x', 'ft', 'feat', 'and', 'with', 'vs']);
       const firstSegWords = tokens(segments[0] || '').filter((w) => !COLLAB_TOKENS.has(w));
       const firstIsArtist = artistWords.length > 0 && firstSegWords.length > 0 && firstSegWords.every((w) => artistWords.includes(w));
-      const titleSeg = firstIsArtist && segments[1] ? segments[1] : segments[0] || '';
-      const titleSegWords = new Set(tokens(titleSeg));
+      primarySeg = firstIsArtist && segments[1] ? segments[1] : segments[0] || '';
+      const titleSegWords = new Set(tokens(primarySeg));
       const segHits = titleWords.filter((w) => titleSegWords.has(w)).length;
       if (segHits / titleWords.length < minRatio) continue;
     }
@@ -2462,9 +2463,14 @@ export function pickBestMusicVideo(candidates, { cleanTitle, cleanArtist, album 
     const extraTokens = candTokens.filter((w) => w.length > 1 && !knownWords.has(w));
     const coreCleanTitle = normCleanTitle.replace(/\s+\b(?:version|edit|reprise)\b$/i, '').trim();
     const candPhrase = candTokens.join(' ');
+    // Also check the primary segment with parentheses/brackets unwrapped (not deleted),
+    // so e.g. "Daddy Cool - KING Version" matches "Daddy Cool (KING Version) | Cast | Label".
+    const unwrappedPrimaryPhrase = tokens(
+      primarySeg.replace(/[()[\]]/g, ' ').replace(/\b(?:official|music|video|full|song|mv|4k|8k|hd|uhd|2160p|4320p|remastered|feat\.?|ft\.?)\b/gi, ' '),
+    ).join(' ');
     const hasExactPhrase =
-      (normCleanTitle.length >= 3 && candPhrase.includes(normCleanTitle)) ||
-      (coreCleanTitle.length >= 3 && candPhrase.includes(coreCleanTitle));
+      (normCleanTitle.length >= 3 && (candPhrase.includes(normCleanTitle) || unwrappedPrimaryPhrase.includes(normCleanTitle))) ||
+      (coreCleanTitle.length >= 3 && (candPhrase.includes(coreCleanTitle) || unwrappedPrimaryPhrase.includes(coreCleanTitle)));
     // Reject only if there's NO exact title phrase AND it's NOT a YouTube Music OMV AND it has many unrelated words
     if (!isYtMusicOmv && !hasExactPhrase && extraTokens.length > Math.max(3, titleWords.length)) continue;
 
