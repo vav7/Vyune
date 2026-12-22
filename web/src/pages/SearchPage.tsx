@@ -418,6 +418,7 @@ export default function SearchPage() {
   const typeaheadRows = createMemo(() => typeahead().slice(0, 8));
 
   const [activeIndex, setActiveIndex] = createSignal(-1);
+  let typedDraft = '';
   const suggestTotal = () => (suggestOpen() ? shownSuggestions().length + typeaheadRows().length : 0);
   createEffect(() => {
     const total = suggestTotal();
@@ -428,17 +429,37 @@ export default function SearchPage() {
       document.querySelector('[data-suggest-active="true"]')?.scrollIntoView({ block: 'nearest' });
     });
   };
+  const labelForIndex = (idx: number): string => {
+    if (idx < 0) return typedDraft;
+    const s = shownSuggestions();
+    if (idx < s.length) return s[idx] ?? '';
+    const row = typeaheadRows()[idx - s.length];
+    if (!row) return typedDraft;
+    return row.kind === 'browse' ? (row.item as BrowseItem).title : row.track.title;
+  };
+  const applyPreviewInput = (idx: number, input?: HTMLInputElement | null) => {
+    const next = labelForIndex(idx);
+    if (input) input.value = next;
+  };
   const onSearchKeyDown = (event: KeyboardEvent) => {
     if (!suggestOpen()) return;
     const total = suggestTotal();
     if (!total) return;
+    const input = event.currentTarget as HTMLInputElement;
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      setActiveIndex((i) => (i < 0 ? 0 : (i + 1) % total));
+      if (activeIndex() === -1) typedDraft = draft();
+      const nextIdx = activeIndex() < 0 ? 0 : (activeIndex() + 1) % total;
+      setActiveIndex(nextIdx);
+      applyPreviewInput(nextIdx, input);
       scrollActiveIntoView();
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
-      setActiveIndex((i) => (i <= 0 ? (i === 0 ? -1 : total - 1) : i - 1));
+      if (activeIndex() === -1) typedDraft = draft();
+      const cur = activeIndex();
+      const nextIdx = cur <= 0 ? (cur === 0 ? -1 : total - 1) : cur - 1;
+      setActiveIndex(nextIdx);
+      applyPreviewInput(nextIdx, input);
       scrollActiveIntoView();
     } else if (event.key === 'Enter') {
       const idx = activeIndex();
@@ -447,7 +468,7 @@ export default function SearchPage() {
       const s = shownSuggestions();
       if (idx < s.length) {
         submit(s[idx]!);
-        (event.currentTarget as HTMLInputElement).blur();
+        input.blur();
         return;
       }
       const row = typeaheadRows()[idx - s.length];
