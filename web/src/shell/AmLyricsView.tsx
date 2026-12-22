@@ -317,16 +317,28 @@ const CHROME = `
     padding-block: 0.34em 0.26em;
     margin-block: -0.34em -0.26em;
   }
-  /* Ligatures & Indic shaping stay intact (zero broken matras/conjuncts on Hindi/Indic scripts). */
-  :host([data-shaping]) .lyrics-line,
+  /* Ligatures & Indic shaping stay intact while matching English smooth line glide/scale/wipe transitions exactly. */
+  :host([data-shaping]) .lyrics-line {
+    font-variant-ligatures: normal !important;
+    font-feature-settings: normal !important;
+    letter-spacing: 0 !important;
+    word-spacing: 0.03em !important;
+    transition:
+      opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+      transform 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+      scale 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+      filter 0.42s ease !important;
+  }
   :host([data-shaping]) .lyrics-syllable,
   :host([data-shaping]) .lyrics-syllable span.char,
   :host([data-shaping]) .lyrics-syllable span.char-motion {
     font-variant-ligatures: normal !important;
     font-feature-settings: normal !important;
     letter-spacing: 0 !important;
-    word-spacing: 0.04em !important;
-    display: inline !important;
+    word-spacing: 0.03em !important;
+    transition:
+      opacity 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+      color 0.38s cubic-bezier(0.22, 1, 0.36, 1) !important;
   }
   /* The romanised / translated sub-lines get the same care. */
   .lyrics-syllable.transliteration, .translation, .romanization { text-rendering: optimizeLegibility; }

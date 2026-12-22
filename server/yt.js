@@ -2187,7 +2187,8 @@ const INDIAN_LABELS_RE =
 const GLOBAL_LABELS_RE =
   /\b(atlantic|interscope|republic|columbia|warner|universal|def\s*jam|rca\s*records|capitol|island\s*records|epic\s*records|fueled\s*by\s*ramen|monstercat|spinnin|ultra\s*records|hybe|jyp|smtown|yg\s*entertainment|xl\s*recordings|beggars|domino|sub\s*pop|matador|4ad|virgin\s*records|emi|geffen|polydor|parlophone)\b/i;
 
-const ROMAN = { ii: '2', iii: '3', iv: '4' };
+const ROMAN_MAP = { i: '1', ii: '2', iii: '3', iv: '4', v: '5', vi: '6', vii: '7', viii: '8', ix: '9', x: '10' };
+const ROMAN = { ii: '2', iii: '3', iv: '4', v: '5', vi: '6' };
 
 const tokens = (s = '') =>
   s
@@ -2200,6 +2201,9 @@ const tokens = (s = '') =>
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .split(/\s+/)
     .filter(Boolean);
+
+/** Same as tokens(), but canonicalizes standalone Roman numerals (ii↔2, iv↔4, etc.) for album/franchise matching. */
+const canonTokens = (s = '') => tokens(s).map((t) => ROMAN_MAP[t] || t);
 
 function sequelNumbers(s = '', cleanArtist = '') {
   const out = new Set();
@@ -2231,9 +2235,12 @@ function sequelNumbers(s = '', cleanArtist = '') {
 }
 
 function sameSequel(src, cand, cleanArtist = '', album = '') {
-  // Strip bracketed film/edition packaging AND the known album/film name (e.g. `| Awarapan 2 |`)
+  // Strip bracketed film/edition packaging AND the canonicalized album/franchise phrase
+  // (e.g. "Hate Story IV" === "hate story 4", even inside `Song (From "Hate Story Iv")`)
   // so a film sequel number is never mistaken for a song sequel.
-  const bareAlbum = String(album || '')
+  const srcToks = tokens(src).filter((w) => w.length > 1);
+  const albInfo = extractAlbumIdentity(album, srcToks);
+  const rawBare = String(album || '')
     .replace(/\(.*?\)|\[.*?\]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -2241,11 +2248,18 @@ function sameSequel(src, cand, cleanArtist = '', album = '') {
     let s = String(str || '')
       .replace(/\((?:[^)]*\b)?(?:from|ost|soundtrack|motion\s+picture|official|video|music|remaster(?:ed)?|deluxe|edition)[^)]*\)/gi, ' ')
       .replace(/\[(?:[^\]]*\b)?(?:from|ost|soundtrack|motion\s+picture|official|video|music|remaster(?:ed)?|deluxe|edition)[^\]]*\]/gi, ' ');
-    if (bareAlbum.length >= 3) {
-      const escaped = bareAlbum.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      s = s.replace(new RegExp(`\\b${escaped}\\b`, 'gi'), ' ');
+    let norm = canonTokens(s).join(' ');
+    if (albInfo.hasDistinctAlbum && albInfo.phrase.length >= 3) {
+      const escapedPhrase = albInfo.phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      norm = norm.replace(new RegExp(`\\b${escapedPhrase}\\b`, 'gi'), ' ');
     }
-    return s;
+    if (rawBare.length >= 3) {
+      const escapedBare = canonTokens(rawBare).join(' ').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (escapedBare.length >= 3) {
+        norm = norm.replace(new RegExp(`\\b${escapedBare}\\b`, 'gi'), ' ');
+      }
+    }
+    return norm;
   };
   const a = sequelNumbers(stripPackaging(src), cleanArtist);
   const b = sequelNumbers(stripPackaging(cand), cleanArtist);
@@ -2311,33 +2325,57 @@ function isOfficialChannel(channel, cleanArtist, isVerifiedArtist = false) {
 
 const ARTIST_STOPWORDS = new Set(['the', 'and', 'for', 'with', 'feat', 'ft', 'dj', 'mr', 'ms', 'mc', 'dr']);
 
-const ALBUM_GENERIC_RE = /\b(?:original|motion|picture|soundtrack|ost|from|the|single|ep|album|deluxe|edition|version|remaster(?:ed)?)\b/gi;
+const ALBUM_GENERIC_RE = /\b(?:original|motion|picture|soundtrack|ost|from|the|single|ep|album|deluxe|edition|version|remaster(?:ed)?|new|title|track|song|film)\b/gi;
 
 function extractAlbumIdentity(album = '', titleWords = []) {
-  const cleaned = String(album || '')
+  let source = String(album || '').trim();
+  // If a single's album field is `Song Title (From "Hate Story Iv")`, pull out the real franchise inside `From ...`.
+  const fromMatch = source.match(/(?:\(|\[|\b)from\s+["'“”‘’]?([^)"'\]“”‘’]+)["'“”‘’]?/i);
+  if (fromMatch && fromMatch[1] && fromMatch[1].trim().length >= 3) {
+    source = fromMatch[1].trim();
+  }
+  const cleaned = source
     .replace(/\([^)]*\)/g, (m) => m.replace(ALBUM_GENERIC_RE, ' '))
     .replace(/\[[^\]]*\]/g, (m) => m.replace(ALBUM_GENERIC_RE, ' '))
     .replace(ALBUM_GENERIC_RE, ' ');
-  const rawTokens = tokens(cleaned).filter((w) => !ARTIST_STOPWORDS.has(w) && !titleWords.includes(w));
+  const titleSet = new Set(titleWords.map((t) => ROMAN_MAP[t] || t));
+  const rawTokens = canonTokens(cleaned).filter((w) => !ARTIST_STOPWORDS.has(w) && !titleSet.has(w));
   const meaningful = rawTokens.filter((w) => w.length >= 3 || /^\d{1,2}$/.test(w) || /^(?:19|20)\d{2}$/.test(w));
+  const numbers = meaningful.filter((w) => /^\d{1,2}$/.test(w));
   const phrase = rawTokens.join(' ').trim();
-  const hasDistinctAlbum = meaningful.length > 0 && !(meaningful.length === 1 && meaningful[0].length < 4 && !/^\d+$/.test(meaningful[0]));
-  return { words: meaningful, phrase, hasDistinctAlbum };
+  const hasDistinctAlbum =
+    meaningful.length > 0 && !(meaningful.length === 1 && meaningful[0].length < 4 && !/^\d+$/.test(meaningful[0]));
+  return { words: meaningful, numbers, phrase, hasDistinctAlbum };
+}
+
+/**
+ * Returns { tier, score }:
+ *   tier  1 = exact/complete album/franchise match (including Roman↔Arabic sequel number!)
+ *   tier  0 = no distinct album constraint (or partial neutral)
+ *   tier -1 = clear album/sequel mismatch (e.g. "Awarapan" vs "Awarapan 2", or 2005 original vs "Hate Story 4")
+ */
+function albumMatchInfo(candText, albumInfo) {
+  if (!albumInfo?.hasDistinctAlbum) return { tier: 0, score: 0 };
+  const cToks = canonTokens(candText);
+  const candSet = new Set(cToks);
+  const candPhrase = cToks.join(' ');
+  const matched = albumInfo.words.filter((w) => candSet.has(w));
+  const allNumsMatch = albumInfo.numbers.every((n) => candSet.has(n));
+
+  if (albumInfo.phrase.length >= 4 && candPhrase.includes(albumInfo.phrase) && allNumsMatch) {
+    return { tier: 1, score: 140 };
+  }
+  if (matched.length === albumInfo.words.length && allNumsMatch) {
+    return { tier: 1, score: 120 };
+  }
+  if (albumInfo.words.length >= 2 && matched.length >= albumInfo.words.length - 1 && allNumsMatch) {
+    return { tier: 1, score: 85 };
+  }
+  return { tier: -1, score: -240 };
 }
 
 function albumMatchScore(candText, albumInfo) {
-  if (!albumInfo?.hasDistinctAlbum) return 0;
-  const candToks = new Set(tokens(candText));
-  const candPhrase = tokens(candText).join(' ');
-  const matched = albumInfo.words.filter((w) => candToks.has(w));
-  if (albumInfo.phrase.length >= 4 && candPhrase.includes(albumInfo.phrase)) return 110;
-  if (matched.length === albumInfo.words.length) return 95;
-  if (albumInfo.words.length >= 2 && matched.length >= albumInfo.words.length - 1) {
-    // Require any sequel number in the album name (e.g. "4" in "Hate Story 4", "2" in "Awarapan 2") to match.
-    const albumNums = albumInfo.words.filter((w) => /^\d{1,2}$/.test(w));
-    if (albumNums.every((n) => candToks.has(n))) return 60;
-  }
-  return -95;
+  return albumMatchInfo(candText, albumInfo).score;
 }
 
 export function pickBestMusicVideo(candidates, { cleanTitle, cleanArtist, album = '', artistIds = [], targetDuration = 0, returnAll = false }) {
@@ -2471,10 +2509,10 @@ export function pickBestMusicVideo(candidates, { cleanTitle, cleanArtist, album 
     if (hasExactPhrase) rank += 30;
     if (extraTokens.length === 0) rank += 20;
 
-    // Album / movie disambiguation (e.g. "Hate Story 4" remake vs 2005 original)
-    const albumScore = albumMatchScore(`${rawTitle} ${v?.description || ''}`, albumInfo);
-    if (albumScore > 0) rank += albumScore;
-    else if (albumScore < 0) rank += albumScore;
+    // Match album/franchise strictly against the VIDEO TITLE (never description cross-promo links!)
+    const albumMeta = albumMatchInfo(rawTitle, albumInfo);
+    if (albumMeta.score > 0) rank += albumMeta.score;
+    else if (albumMeta.score < 0) rank += albumMeta.score;
 
     // Prefer 8K / 4K remasters
     if (/\b(8k|4320p)\b/i.test(rawTitle)) rank += 35;
@@ -2493,24 +2531,27 @@ export function pickBestMusicVideo(candidates, { cleanTitle, cleanArtist, album 
     else if (authority === 'global_label') rank += 30;
     else if (authority === 'verified') rank += 20;
 
-    // Closer duration to the original audio track
-    if (duration > 0 && targetDuration > 0 && Math.abs(duration - targetDuration) <= 12) {
-      rank += 15;
+    // Gaussian duration proximity kernel (prefers Full Video over short cuts while still allowing official cuts)
+    if (duration > 0 && targetDuration > 0) {
+      const diff = duration - targetDuration;
+      rank += Math.round(28 * Math.exp(-(diff * diff) / (2 * 45 * 45)));
     }
 
     // Studio official MVs must always outrank an "Official Video - Live from Tour" release
     if (isOfficialLiveVideo) rank -= 120;
 
-    valid.push({ video: v, rank });
+    const albTier = albumMatchInfo(rawTitle, albumInfo).tier;
+    valid.push({ video: v, rank, albTier });
   }
 
   if (!valid.length) return returnAll ? [] : null; // No official MV found -> stay as-is
-  valid.sort((a, b) => b.rank - a.rank);
+  // Lexicographic sort: album/franchise tier first (never let legacy 2005/2007 hits override an explicit remake/sequel!)
+  valid.sort((a, b) => (b.albTier - a.albTier) || (b.rank - a.rank));
   return returnAll ? valid.map((v) => v.video) : valid[0].video;
 }
 
 export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
-  const album = String(opts.album || '').trim();
+  const rawAlbum = String(opts.album || '').trim();
   const artistIds = Array.isArray(opts.artistIds) ? opts.artistIds.filter(Boolean) : [];
   const targetDuration = parseFloat(opts.duration || '0') > 0 ? parseFloat(opts.duration || '0') : 0;
 
@@ -2522,8 +2563,14 @@ export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
     .trim();
 
   const cleanTitle = searchableTitle((title || '').replace(/[-–—]+/g, ' '), cleanArtist) || (title || '').trim();
+  // Also extract franchise/movie from single titles like `Aashiq Banaya Aapne (From "Hate Story Iv")` even if `album` is empty!
+  const titleFromMatch = String(title || '').match(/(?:\(|\[|\b)from\s+["'“”‘’]?([^)"'\]“”‘’]+)["'“”‘’]?/i);
+  const album = rawAlbum || (titleFromMatch?.[1]?.trim() || '');
+  const titleWordsForAlb = tokens(cleanTitle).filter((w) => w.length > 1);
+  const canonAlbumInfo = extractAlbumIdentity(album, titleWordsForAlb);
+  const searchAlbum = canonAlbumInfo.hasDistinctAlbum ? canonAlbumInfo.phrase : '';
 
-  const queryKey = [cleanTitle, cleanArtist, album, targetDuration ? Math.round(targetDuration) : ''].join('|').toLowerCase();
+  const queryKey = [cleanTitle, cleanArtist, searchAlbum || album, targetDuration ? Math.round(targetDuration) : ''].join('|').toLowerCase();
   const mvCached = mvResolveCache.get(queryKey);
   if (mvCached && Date.now() < mvCached.expiresAt) {
     return mvCached.value;
@@ -2561,8 +2608,8 @@ export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
     const primaryArtist = cleanArtist.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].trim() || cleanArtist;
     const ytMusicPromise = searchVideos(`"${cleanTitle}" ${primaryArtist}`.trim(), 8).catch(() => []);
     const queries = [
-      album && !cleanTitle.toLowerCase().includes(album.toLowerCase())
-        ? `${cleanTitle} ${album} official video`.trim()
+      searchAlbum
+        ? `${cleanTitle} ${searchAlbum} official video`.trim()
         : `${primaryArtist} ${cleanTitle} official music video`.trim(),
       `${primaryArtist} ${cleanTitle} official music video`.trim(),
     ];
@@ -2716,8 +2763,9 @@ export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
           return null;
         }
 
-        const albumInfo = extractAlbumIdentity(album, tokens(cleanTitle).filter((w) => w.length > 1));
-        const albumBonus = albumMatchScore(`${realTitle} ${realDesc.slice(0, 400)}`, albumInfo);
+        // Check album/movie strictly against realTitle (never short_description cross-promo links!).
+        const albumMeta = albumMatchInfo(realTitle, canonAlbumInfo);
+        const albumBonus = albumMeta.score;
         const authBonus =
           auth === 'ytmusic_omv' || auth === 'vevo' || isLinkedArtistId
             ? 28
@@ -2731,12 +2779,16 @@ export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
             : 0;
         const livePenalty = /\b(?:live|tour)\b/i.test(realTitle) && !/\b(?:live|tour)\b/i.test(cleanTitle) ? -80 : 0;
         const videoTagBonus = /\bofficial\s*(music\s*)?video\b|\bofficial\s*mv\b/i.test(realTitle)
-          ? 25
+          ? 28
           : /\bfull\s*video(?:\s*song)?\b|\bvideo\s*song\b/i.test(realTitle)
-            ? 18
+            ? 24
+            : 0;
+        const durationBonus =
+          realDuration > 0 && targetDuration > 0
+            ? Math.round(28 * Math.exp(-Math.pow((realDuration - targetDuration) / 45, 2)))
             : 0;
         const classicRemasterBonus =
-          !albumInfo.hasDistinctAlbum && /\bbollywood\s*classics\b/i.test(realChannel) && viewCount >= 100_000 ? 45 : 0;
+          !canonAlbumInfo.hasDistinctAlbum && /\bbollywood\s*classics\b/i.test(realChannel) && viewCount >= 100_000 ? 45 : 0;
         const engagementScore =
           Math.round(Math.log10(Math.max(10, viewCount)) * 20) +
           Math.round(Math.log10(Math.max(10, likeCount)) * 8) +
@@ -2747,10 +2799,12 @@ export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
           authBonus +
           qualityBonus +
           videoTagBonus +
+          durationBonus +
           classicRemasterBonus +
           livePenalty +
           engagementScore;
         return {
+          albTier: albumMeta.tier,
           score,
           result: {
             videoId: cand.id,
@@ -2761,7 +2815,9 @@ export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
       })
     );
 
-    const best = verifiedInfos.filter(Boolean).sort((a, b) => b.score - a.score)[0];
+    const best = verifiedInfos
+      .filter(Boolean)
+      .sort((a, b) => (b.albTier - a.albTier) || (b.score - a.score))[0];
     if (best?.result) {
       mvResolveCache.set(queryKey, { value: best.result, expiresAt: Date.now() + 6 * 3600_000 });
       return best.result;

@@ -37,7 +37,7 @@ import { useSongTint } from '@/lib/useSongTint';
 import { takePosterFlipRect } from '@/lib/posterMorph';
 
 /** Mirrors the already-playing background MV <video> into the 16:9 Lyrics-mode mini-player with zero extra network or decode cost. */
-function MvMirrorCanvas(props: { video: HTMLVideoElement | null }) {
+function MvMirrorCanvas(props: { video: HTMLVideoElement | null; barScale?: number }) {
   let canvas!: HTMLCanvasElement;
   createEffect(() => {
     const vid = props.video;
@@ -62,7 +62,8 @@ function MvMirrorCanvas(props: { video: HTMLVideoElement | null }) {
           canvas.width = cw;
           canvas.height = ch;
         }
-        const scale = Math.max(cw / vw, ch / vh);
+        const zoom = Math.max(1, props.barScale ?? 1);
+        const scale = Math.max(cw / vw, ch / vh) * zoom;
         const sw = cw / scale;
         const sh = ch / scale;
         const sx = (vw - sw) * 0.5;
@@ -268,6 +269,7 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
   // The playing song's motion artwork, once it is on screen: the backdrop frosts a copy of it.
   const [motionVideo, setMotionVideo] = createSignal<HTMLVideoElement | null>(null);
   const [mvReady, setMvReady] = createSignal(false);
+  const [mvBarScale, setMvBarScale] = createSignal(1);
   const [cinemaLyrics, setCinemaLyrics] = createSignal(true);
   const [stageRect, setStageRect] = createSignal<{ top: number; left: number; width: number; height: number } | null>(null);
   const tint = useSongTint();
@@ -275,7 +277,6 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
   let close!: HTMLButtonElement;
   let rootRef!: HTMLDivElement;
   let posterRef: HTMLDivElement | undefined;
-  let holoRef: HTMLDivElement | undefined;
   let holoRaf = 0;
   let holoTx = 0;
   let holoTy = 0;
@@ -514,11 +515,28 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
   );
 
   const finePointer = () => matchMedia?.('(hover: hover) and (pointer: fine)').matches ?? false;
+  const resetTilt = () => {
+    holoTx = 0;
+    holoTy = 0;
+    holoTa = 0;
+    holoCx = 0;
+    holoCy = 0;
+    holoCa = 0;
+    if (holoRaf) {
+      cancelAnimationFrame(holoRaf);
+      holoRaf = 0;
+    }
+    if (posterRef) {
+      posterRef.style.transform = '';
+      posterRef.style.boxShadow = '';
+      posterRef.style.transitionProperty = '';
+    }
+  };
   const stepHolo = () => {
     holoRaf = 0;
     const el = posterRef;
     if (!el) return;
-    const k = holoTa > 0 ? 0.16 : 0.1;
+    const k = holoTa > 0 ? 0.14 : 0.09;
     holoCx += (holoTx - holoCx) * k;
     holoCy += (holoTy - holoCy) * k;
     holoCa += (holoTa - holoCa) * k;
@@ -534,36 +552,22 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
       el.style.transform = '';
       el.style.boxShadow = '';
       el.style.transitionProperty = '';
-      if (holoRef) {
-        holoRef.style.opacity = '0';
-        holoRef.style.background = '';
-      }
       return;
     }
     el.style.transformOrigin = 'center center';
     el.style.transitionProperty = 'width, height, opacity';
-    const rx = (-holoCy * 12).toFixed(2);
-    const ry = (holoCx * 12).toFixed(2);
-    const tx = (holoCx * 8).toFixed(2);
-    const ty = (holoCy * 8).toFixed(2);
-    const sc = (1 + 0.036 * holoCa).toFixed(4);
-    el.style.transform = `perspective(780px) rotateX(${rx}deg) rotateY(${ry}deg) translate3d(${tx}px, ${ty}px, 24px) scale(${sc})`;
-    el.style.boxShadow = `${(-holoCx * 20).toFixed(1)}px ${(26 - holoCy * 16).toFixed(1)}px 68px rgba(0, 0, 0, 0.82), 0 0 0 0.75px rgba(255, 255, 255, ${(0.14 + 0.22 * holoCa).toFixed(3)})`;
-    if (holoRef) {
-      const gx = (50 + holoCx * 46).toFixed(1);
-      const gy = (50 + holoCy * 46).toFixed(1);
-      const ang = (115 + holoCx * 55 - holoCy * 30).toFixed(1);
-      const shift = (50 + holoCx * 34 + holoCy * 18).toFixed(1);
-      holoRef.style.opacity = (holoCa * 0.72).toFixed(3);
-      holoRef.style.background = [
-        `radial-gradient(62% 62% at ${gx}% ${gy}%, rgba(255,255,255,0.44) 0%, rgba(255,255,255,0.10) 34%, transparent 66%)`,
-        `linear-gradient(${ang}deg, transparent ${Number(shift) - 34}%, rgba(110,225,255,0.28) ${Number(shift) - 14}%, rgba(255,140,235,0.30) ${shift}%, rgba(255,240,145,0.26) ${Number(shift) + 14}%, transparent ${Number(shift) + 34}%)`,
-      ].join(', ');
-    }
+    const rx = (-holoCy * 5.5).toFixed(2);
+    const ry = (holoCx * 5.5).toFixed(2);
+    const sc = (1 + 0.015 * holoCa).toFixed(4);
+    el.style.transform = `perspective(1100px) rotateX(${rx}deg) rotateY(${ry}deg) scale(${sc})`;
+    el.style.boxShadow = `${(-holoCx * 12).toFixed(1)}px ${(24 - holoCy * 10).toFixed(1)}px 60px rgba(0, 0, 0, 0.72), 0 0 0 0.5px rgba(255, 255, 255, ${(0.12 + 0.10 * holoCa).toFixed(3)})`;
     holoRaf = requestAnimationFrame(stepHolo);
   };
   const onPosterPointerMove = (e: PointerEvent & { currentTarget: HTMLDivElement }) => {
-    if (!finePointer() || reducedMotion() || (artModeStore.cinema && artModeStore.mode === 'mv') || (artModeStore.mode === 'mv' && mvReady() && !showLyricsState())) return;
+    if (!finePointer() || reducedMotion() || artModeStore.cinema || (artModeStore.mode === 'mv' && mvReady())) {
+      if (holoTa !== 0) resetTilt();
+      return;
+    }
     const r = e.currentTarget.getBoundingClientRect();
     if (!r.width || !r.height) return;
     holoTx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width - 0.5) * 2));
@@ -577,6 +581,9 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
     holoTa = 0;
     if (!holoRaf) holoRaf = requestAnimationFrame(stepHolo);
   };
+  createEffect(() => {
+    if (showLyricsState() && artModeStore.mode === 'mv') resetTilt();
+  });
   onCleanup(() => {
     if (holoRaf) cancelAnimationFrame(holoRaf);
   });
@@ -595,21 +602,12 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
   };
 
   const enterCinema = () => {
+    resetTilt();
     artModeStore.setCinema(true);
-    if (document.fullscreenEnabled && !document.fullscreenElement) {
-      void document.documentElement.requestFullscreen().then(
-        () => (enteredBrowserFullScreen = true),
-        () => undefined,
-      );
-    }
   };
 
   const exitCinema = () => {
     artModeStore.setCinema(false);
-    if (document.fullscreenElement) {
-      enteredBrowserFullScreen = false;
-      void document.exitFullscreen().catch(() => undefined);
-    }
   };
 
   /* Pull the handle to put the sheet away. It follows the pointer one to one
@@ -809,16 +807,16 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
               </button>
             </Show>
 
-            {/* One persistent OfficialMvPlayer layer: smoothly morphs between stage rect, translucent Lyrics-mode MV backdrop, and full cinematic mode without reloading or flashing artwork */}
+            {/* One persistent OfficialMvPlayer layer: smoothly expands/collapses between stage rect, translucent Lyrics-mode MV backdrop, and full cinema mode */}
             <Show when={artModeStore.mode === 'mv' && settled() && !playerStore.loading}>
               <div
-                class={`fixed overflow-hidden bg-black transition-[top,left,width,height,border-radius,opacity,box-shadow] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[top,left,width,height,border-radius] ${
+                class={`fixed overflow-hidden bg-transparent transition-[top,left,width,height,border-radius,opacity,box-shadow] duration-[520ms] ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[top,left,width,height,border-radius] ${
                   cinema()
-                    ? 'z-20 top-0 left-0 h-dvh w-screen rounded-none shadow-none cursor-pointer'
+                    ? 'z-20 cursor-pointer shadow-none'
                     : showLyrics() && isMvActive()
-                      ? 'z-0 top-0 left-0 h-dvh w-screen rounded-none shadow-none opacity-100 pointer-events-none'
+                      ? 'z-0 opacity-100 pointer-events-none shadow-none'
                       : isMvActive()
-                        ? 'z-20 rounded-[12px] shadow-[0_28px_70px_rgba(0,0,0,0.85)] cursor-pointer opacity-100 pointer-events-auto group/mv'
+                        ? 'z-20 rounded-[12px] shadow-[0_28px_70px_rgba(0,0,0,0.65)] cursor-pointer opacity-100 pointer-events-auto group/mv'
                         : 'z-20 rounded-[12px] opacity-0 pointer-events-none'
                 }`}
                 style={
@@ -836,7 +834,7 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
                 }
                 onClick={() => {
                   if (cinema()) {
-                    playerStore.toggle();
+                    exitCinema();
                     return;
                   }
                   if (showLyrics()) return;
@@ -846,20 +844,18 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
                   }
                   artModeStore.cycle();
                 }}
-                onDblClick={() => {
-                  if (cinema()) exitCinema();
-                }}
               >
                 <OfficialMvPlayer
                   track={current()}
                   videoIdOverride={directVideoId()}
                   onReady={setMvReady}
                   onVideo={setMotionVideo}
+                  onBarScale={setMvBarScale}
                   class="relative z-[1] size-full"
                 />
-                {/* Smooth Apple liquid-glass frosted veil in Lyrics mode — zero grain, GPU-composited */}
+                {/* Clean, bright Apple liquid-glass frosted veil in Lyrics mode — zero heavy darkness */}
                 <Show when={showLyrics() && isMvActive() && !cinema()}>
-                  <div class="pointer-events-none absolute inset-0 z-[2] bg-black/48 backdrop-blur-[20px] backdrop-saturate-[1.55] transition-opacity duration-500" />
+                  <div class="pointer-events-none absolute inset-0 z-[2] bg-black/28 backdrop-blur-[18px] backdrop-saturate-[1.5] transition-opacity duration-500" />
                 </Show>
                 <Show when={!cinema() && !showLyrics() && isMvActive()}>
                   <button
@@ -1046,10 +1042,10 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
                       </div>
                     </Show>
 
-                    {/* Layer 3: Crisp 16:9 Live MV Mirror in Lyrics Mode (reuses background MV frame-for-frame, zero extra network/decode) */}
+                    {/* Layer 3: Crisp 16:9 Live MV Mirror in Lyrics Mode (reuses background MV frame-for-frame, crops black bars) */}
                     <Show when={showLyrics() && isMvActive() && !cinema()}>
-                      <div class="absolute inset-0 z-10 size-full overflow-hidden rounded-[12px] bg-black">
-                        <MvMirrorCanvas video={motionVideo()} />
+                      <div class="absolute inset-0 z-10 size-full overflow-hidden rounded-[12px] bg-transparent">
+                        <MvMirrorCanvas video={motionVideo()} barScale={mvBarScale()} />
                         <button
                           type="button"
                           class="fs-chip absolute right-3 bottom-3 z-20 opacity-0 scale-90 transition-all duration-200 group-hover/poster:opacity-100 group-hover/poster:scale-100 focus-visible:opacity-100 focus-visible:scale-100 active:scale-90"
@@ -1065,13 +1061,6 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
                         </button>
                       </div>
                     </Show>
-
-                    {/* Iridescent Hologram Foil & Specular Glare Overlay */}
-                    <div
-                      ref={holoRef}
-                      aria-hidden="true"
-                      class="pointer-events-none absolute inset-0 z-20 rounded-[12px] opacity-0 mix-blend-color-dodge will-change-[opacity,background]"
-                    />
                   </div>
                 </div>
 

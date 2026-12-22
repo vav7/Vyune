@@ -405,6 +405,17 @@ test('Stage 4 regressions: MV picker rejects multi-keyword banned titles, teaser
     'aashiq_hs4',
   );
 
+  // Single-release album name containing `(From "Hate Story Iv")` must match Hate Story IV full video identically
+  assert.equal(
+    pickBestMusicVideo([aashiq2005, aashiqHateStory4], {
+      cleanTitle: 'Aashiq Banaya Aapne',
+      cleanArtist: 'Himesh Reshammiya',
+      album: 'Aashiq Banaya Aapne (From "Hate Story Iv")',
+      targetDuration: 222,
+    })?.id,
+    'aashiq_hs4',
+  );
+
   // Standalone "Lyric" / lyric video must be rejected even if labeled OMV
   const teraMeraLyric = {
     id: 'tmr_lyric',

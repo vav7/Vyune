@@ -198,26 +198,26 @@
     --glassMaterialInnerStrokeAlpha: 0.14;
     --glassMaterialBackdropFilter: saturate(200%) blur(22px);
 
-    /* ---- Vyune Liquid Glass: crystal-clear neutral Apple translucency (zero bluish-slate haze) ---- */
-    --vy-glass-blur: 32px;
-    --vy-glass-sat: 2.1;
+    /* ---- Vyune Liquid Glass (ported from BitChord/Kyant0 backdrop defaults) ---- */
+    --vy-glass-blur: 14px;
+    --vy-glass-sat: 1.5;
 
-    /* tier bodies (neutral clear translucent dark glass + bright specular top edge) */
-    --vy-glass-thin:    rgba(255, 255, 255, 0.12); /* chips, hover discs, tooltips   */
-    --vy-glass-regular: rgba(18, 18, 20, 0.46);    /* menus, popovers, player pill   */
-    --vy-glass-thick:   rgba(12, 12, 14, 0.62);    /* sidebar, sheets, side panel    */
+    /* tier bodies: neutral #121212 @ 0.40 surface opacity + hairline edge */
+    --vy-glass-thin:    rgba(255, 255, 255, 0.10); /* chips, hover discs, tooltips   */
+    --vy-glass-regular: rgba(18, 18, 18, 0.40);    /* menus, popovers, player pill   */
+    --vy-glass-thick:   rgba(14, 14, 14, 0.54);    /* sidebar, sheets, side panel    */
 
-    /* optics */
-    --vy-glass-rim-light: rgba(255, 255, 255, 0.48);
-    --vy-glass-rim-dark:  rgba(0, 0, 0, 0.24);
-    --vy-glass-toplight:  rgba(255, 255, 255, 0.36);
+    /* optics: 0.5px directional 45° Highlight.Default rim */
+    --vy-glass-rim-light: rgba(255, 255, 255, 0.50);
+    --vy-glass-rim-dark:  rgba(0, 0, 0, 0.22);
+    --vy-glass-toplight:  rgba(255, 255, 255, 0.42);
     --vy-glass-tint: transparent;                  /* set per-surface from artwork */
-    --vy-glass-tint-amount: 16%;
+    --vy-glass-tint-amount: 10%;
 
-    /* elevation: contact + ambient, never one hard shadow */
+    /* elevation: soft ambient shadow */
     --vy-glass-shadow:
-      0 2px 6px rgba(0, 0, 0, 0.32),
-      0 24px 64px -18px rgba(0, 0, 0, 0.72);
+      0 2px 8px rgba(0, 0, 0, 0.26),
+      0 18px 44px -14px rgba(0, 0, 0, 0.56);
 
     --systemStandardThinMaterialSover: rgba(14, 14, 16, 0.80);
     --systemStandardThickMaterialSover: rgba(10, 10, 12, 0.88);

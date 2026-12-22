@@ -15,6 +15,7 @@ export function OfficialMvPlayer(props: {
   class?: string;
   onReady?: (ready: boolean) => void;
   onVideo?: (el: HTMLVideoElement) => void;
+  onBarScale?: (scale: number) => void;
 }) {
   let videoEl!: HTMLVideoElement;
   let lastLoadedId: string | null = null;
@@ -53,25 +54,28 @@ export function OfficialMvPlayer(props: {
       if (rowMax(Math.floor(h / 2)) < 24) return;
       barChecks++;
       let topBars = 0;
-      while (topBars < 11 && rowMax(topBars) < 16) topBars++;
+      while (topBars < 13 && rowMax(topBars) < 22) topBars++;
       let bottomBars = 0;
-      while (bottomBars < 11 && rowMax(h - 1 - bottomBars) < 16) bottomBars++;
+      while (bottomBars < 13 && rowMax(h - 1 - bottomBars) < 22) bottomBars++;
       const sym = Math.min(topBars, bottomBars);
-      if (sym >= 2) {
-        const activeFraction = (h - 2 * sym) / h;
-        const zoom = Math.min(1.45, Math.max(1, 1.02 / activeFraction));
+      if (sym >= 1) {
+        const activeFraction = Math.max(0.55, (h - 2 * sym) / h);
+        const zoom = Math.min(1.55, Math.max(1, 1.03 / activeFraction));
         setBarScale(zoom);
+        props.onBarScale?.(zoom);
         lockedBarVideoId = id;
         clearTimeout(barTimer1);
         clearTimeout(barTimer2);
-      } else if (barChecks >= 2) {
+        clearTimeout(barTimer3);
+        clearTimeout(barTimer4);
+      } else if (barChecks >= 4) {
         lockedBarVideoId = id;
       }
     } catch {}
   };
 
   const mvQuery = useQuery(() => ({
-    queryKey: ['mv-resolve-v9', props.track.id, props.track.title, (props.track.artists || []).join('|')],
+    queryKey: ['mv-resolve-v10', props.track.id, props.track.title, props.track.album || '', (props.track.artists || []).join('|')],
     queryFn: ({ signal }) => api.resolveMv(props.track, signal),
     enabled: !props.videoIdOverride,
     staleTime: (query) => (query.state.data?.videoId ? 24 * 60 * 60_000 : 30_000),
@@ -133,6 +137,7 @@ export function OfficialMvPlayer(props: {
     lockedBarVideoId = null;
     barChecks = 0;
     setBarScale(1);
+    props.onBarScale?.(1);
     props.onReady?.(false);
 
     if (videoEl) {
@@ -182,6 +187,8 @@ export function OfficialMvPlayer(props: {
 
   let barTimer1 = 0;
   let barTimer2 = 0;
+  let barTimer3 = 0;
+  let barTimer4 = 0;
   const markReady = () => {
     props.onReady?.(true);
     syncToAudio(false);
@@ -189,12 +196,18 @@ export function OfficialMvPlayer(props: {
     if (!id || lockedBarVideoId === id) return;
     clearTimeout(barTimer1);
     clearTimeout(barTimer2);
+    clearTimeout(barTimer3);
+    clearTimeout(barTimer4);
     barTimer1 = window.setTimeout(detectLetterboxBars, 450);
-    barTimer2 = window.setTimeout(detectLetterboxBars, 2000);
+    barTimer2 = window.setTimeout(detectLetterboxBars, 1600);
+    barTimer3 = window.setTimeout(detectLetterboxBars, 3200);
+    barTimer4 = window.setTimeout(detectLetterboxBars, 5500);
   };
   onCleanup(() => {
     clearTimeout(barTimer1);
     clearTimeout(barTimer2);
+    clearTimeout(barTimer3);
+    clearTimeout(barTimer4);
   });
 
   const handleError = () => {

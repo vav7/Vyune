@@ -83,7 +83,7 @@ textarea:focus-visible {
 /* ------------------------------------------------------------------ */
 /* The full-screen player's controls. */
 
-/* A small glass chip: the corner buttons — Apple Liquid Glass (upscaled crispness, same design). */
+/* A small glass chip: translated from BitChord LiquidGlass (#121212 @ 0.40, crisp blur 14px, sat 1.5, 0.5px 45° rim). */
 .fs-chip {
   display: grid;
   place-items: center;
@@ -91,13 +91,14 @@ textarea:focus-visible {
   height: 38px;
   border-radius: 50%;
   color: var(--systemSecondary);
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.06) 55%, rgba(255, 255, 255, 0.10));
-  backdrop-filter: blur(24px) saturate(var(--vy-glass-sat)) brightness(1.06);
-  -webkit-backdrop-filter: blur(24px) saturate(var(--vy-glass-sat)) brightness(1.06);
+  background: rgba(18, 18, 18, 0.40);
+  backdrop-filter: blur(var(--vy-glass-blur)) saturate(var(--vy-glass-sat));
+  -webkit-backdrop-filter: blur(var(--vy-glass-blur)) saturate(var(--vy-glass-sat));
   box-shadow:
-    inset 0 1px 0 var(--vy-glass-toplight),
-    inset 0 0 0 0.5px rgb(255 255 255 / 0.20),
-    0 10px 26px -10px rgb(0 0 0 / 0.65);
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.46),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.10),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.12),
+    0 8px 24px -8px rgba(0, 0, 0, 0.45);
   transform: translateZ(0);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -204,7 +205,7 @@ textarea:focus-visible {
   opacity: 0.35;
 }
 
-/* Play and pause: the one large piece of glass on the screen — full Apple Liquid Glass. */
+/* Play and pause: BitChord LiquidGlass centerpiece. */
 .fs-puck {
   display: grid;
   place-items: center;
@@ -212,13 +213,14 @@ textarea:focus-visible {
   height: 76px;
   border-radius: 50%;
   color: var(--systemPrimary);
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.06) 55%, rgba(255, 255, 255, 0.11));
-  backdrop-filter: blur(var(--vy-glass-blur)) saturate(var(--vy-glass-sat)) brightness(1.08);
-  -webkit-backdrop-filter: blur(var(--vy-glass-blur)) saturate(var(--vy-glass-sat)) brightness(1.08);
+  background: rgba(18, 18, 18, 0.40);
+  backdrop-filter: blur(var(--vy-glass-blur)) saturate(var(--vy-glass-sat));
+  -webkit-backdrop-filter: blur(var(--vy-glass-blur)) saturate(var(--vy-glass-sat));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.40),
-    inset 0 0 0 0.75px rgba(255, 255, 255, 0.28),
-    0 18px 42px -12px rgba(0, 0, 0, 0.68);
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.50),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.10),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.14),
+    0 14px 36px -10px rgba(0, 0, 0, 0.52);
   transform: translateZ(0);
   transition: scale 0.6s var(--spring-firm), background-color 0.25s var(--ease-glide), box-shadow 0.3s ease;
 }
@@ -425,29 +427,28 @@ button:enabled:active > .vy-icon, button:enabled:active > svg { scale: 0.82; }
 /* Menus & Draw-down boxes: crisp high-resolution Liquid Glass        */
 /* ------------------------------------------------------------------ */
 .vy-chip-glass {
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.05) 55%, rgba(255, 255, 255, 0.11));
-  backdrop-filter: blur(24px) saturate(2.15) brightness(1.08);
-  -webkit-backdrop-filter: blur(24px) saturate(2.15) brightness(1.08);
+  background: rgba(18, 18, 18, 0.40);
+  backdrop-filter: blur(var(--vy-glass-blur)) saturate(var(--vy-glass-sat));
+  -webkit-backdrop-filter: blur(var(--vy-glass-blur)) saturate(var(--vy-glass-sat));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.36),
-    inset 0 0 0 0.5px rgba(255, 255, 255, 0.22),
-    0 10px 26px -10px rgba(0, 0, 0, 0.60);
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.46),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.10),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.12),
+    0 8px 24px -8px rgba(0, 0, 0, 0.46);
   transform: translateZ(0);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 .vy-menu {
-  background:
-    radial-gradient(120px circle at var(--mx, 50%) var(--my, 30%), rgb(255 255 255 / var(--vy-glint-a, 0)), transparent 72%),
-    linear-gradient(145deg, rgba(255, 255, 255, 0.14), transparent 55%, rgba(255, 255, 255, 0.05)),
-    rgba(12, 12, 14, 0.36) !important;
-  backdrop-filter: blur(28px) saturate(2.15) brightness(1.08) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(2.15) brightness(1.08) !important;
-  border: 1px solid rgba(255, 255, 255, 0.20) !important;
+  background: rgba(18, 18, 18, 0.42) !important;
+  backdrop-filter: blur(18px) saturate(1.55) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(1.55) !important;
+  border: 0.5px solid rgba(255, 255, 255, 0.12) !important;
   border-radius: 19px !important;
   box-shadow:
-    0 16px 42px rgba(0, 0, 0, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.34) !important;
+    0 14px 38px rgba(0, 0, 0, 0.42),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.44),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.08) !important;
   transform: translateZ(0);
   -webkit-font-smoothing: antialiased;
 }
@@ -576,7 +577,7 @@ button:enabled:active > .vy-icon, button:enabled:active > svg { scale: 0.82; }
     rgba(255, 255, 255, 0.16) 100%
   );
 }
-/* The continuous specular 1px rim — zero corner pixel seams. */
+/* The continuous 0.5px directional 45° Highlight.Default rim (ported from BitChord/Kyant0). */
 .vy-glass::after {
   content: '';
   position: absolute;
@@ -584,20 +585,20 @@ button:enabled:active > .vy-icon, button:enabled:active > svg { scale: 0.82; }
   z-index: 2;
   border-radius: inherit;
   pointer-events: none;
-  padding: 1px;
+  padding: 0.5px;
   background: linear-gradient(
-    155deg,
-    rgba(255, 255, 255, 0.34) 0%,
-    rgba(255, 255, 255, 0.08) 44%,
-    rgba(255, 255, 255, 0.04) 76%,
-    rgba(255, 255, 255, 0.16) 100%
+    135deg,
+    rgba(255, 255, 255, 0.50) 0%,
+    rgba(255, 255, 255, 0.12) 45%,
+    rgba(255, 255, 255, 0.06) 75%,
+    rgba(255, 255, 255, 0.22) 100%
   );
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
-.vy-glass--thin  { --vy-glass-body: var(--vy-glass-thin);  --vy-glass-blur: 22px; }
-.vy-glass--thick { --vy-glass-body: var(--vy-glass-thick); --vy-glass-blur: 32px; }
+.vy-glass--thin  { --vy-glass-body: rgba(18, 18, 18, 0.34); --vy-glass-blur: 12px; }
+.vy-glass--thick { --vy-glass-body: rgba(14, 14, 14, 0.54); --vy-glass-blur: 18px; }
 
 @media (prefers-reduced-transparency: reduce) {
   .vy-glass::before,
