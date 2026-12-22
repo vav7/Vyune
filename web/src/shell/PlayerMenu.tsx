@@ -98,7 +98,6 @@ export function PlayerMenu(props: {
             placement={(props.up ?? true) ? 'above-end' : 'below-end'}
             onClose={close}
             label="Player options"
-            class="w-64"
           >
             <Show when={!isDirectVideo()}>
               <MenuHeader>Display Mode</MenuHeader>

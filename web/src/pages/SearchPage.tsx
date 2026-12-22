@@ -19,7 +19,7 @@ import { PrefetchLink } from '@/components/PrefetchLink';
 import { ExplicitBadge } from '@/components/music/ExplicitBadge';
 import { Artwork } from '@/components/music/Artwork';
 import { TrackMenu } from '@/components/music/TrackMenu';
-import { formatDuration, hrefFor } from '@/components/music/links';
+import { albumHref, formatDuration, hrefFor } from '@/components/music/links';
 import { playTrack } from '@/components/music/play';
 import { SearchBar } from '@/components/search/SearchBar';
 import { api } from '@/lib/api';
@@ -40,6 +40,9 @@ const FILTERS: { id: SearchFilter; label: string }[] = [
   { id: 'artists', label: 'Artists' },
   { id: 'playlists', label: 'Playlists' },
 ];
+
+const SUGGEST_DEBOUNCE_MS = 180;
+const TYPEAHEAD_DEBOUNCE_MS = 350;
 
 const isFilter = (value: unknown): value is SearchFilter => FILTERS.some((f) => f.id === value);
 
@@ -331,40 +334,95 @@ export default function SearchPage() {
   const submit = (text: string) => {
     const q = text.trim();
     if (!q) return;
-    setFocused(false);
+    suggestGen++;
+    batch(() => {
+      setFocused(false);
+      setSuggestions([]);
+      setTypeahead([]);
+      setActiveIndex(-1);
+      setDraft(q);
+    });
     searchHistory.addQuery(q);
-    setDraft(q);
     setParams({ q, filter: filter() === 'all' ? undefined : filter() }, { replace: true });
   };
 
-  /* ---- suggestions + typeahead while typing ---- */
+  /* ---- suggestions + typeahead while typing (stale-safe, separate debounces) ---- */
   const [suggestions, setSuggestions] = createSignal<string[]>([]);
   const [typeahead, setTypeahead] = createSignal<SearchRow[]>([]);
+  let suggestGen = 0;
+
+  const handleDraftInput = (next: string) => {
+    suggestGen++;
+    batch(() => {
+      setActiveIndex(-1);
+      setSuggestions([]);
+      setTypeahead([]);
+      setDraft(next);
+      setFocused(true);
+    });
+  };
+
   createEffect(() => {
-    if (!suggestOpen()) return;
     const text = draft().trim();
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      api.suggest(text, controller.signal).then((r) => setSuggestions(r.items || [])).catch(() => {});
-      api.typeahead(text, controller.signal).then((r) => setTypeahead(r.rows || [])).catch(() => {});
-    }, 160);
+    if (!suggestOpen()) {
+      if (!text || text === submitted()) {
+        batch(() => {
+          setSuggestions([]);
+          setTypeahead([]);
+        });
+      }
+      return;
+    }
+    const gen = ++suggestGen;
+    const suggestCtrl = new AbortController();
+    const typeaheadCtrl = new AbortController();
+    const suggestTimer = window.setTimeout(() => {
+      api.suggest(text, suggestCtrl.signal)
+        .then((r) => {
+          if (suggestGen === gen) setSuggestions(r.items || []);
+        })
+        .catch(() => {
+          if (suggestGen === gen) setSuggestions([]);
+        });
+    }, SUGGEST_DEBOUNCE_MS);
+    const typeaheadTimer = window.setTimeout(() => {
+      api.typeahead(text, typeaheadCtrl.signal)
+        .then((r) => {
+          if (suggestGen === gen) setTypeahead(r.rows || []);
+        })
+        .catch(() => {
+          if (suggestGen === gen) setTypeahead([]);
+        });
+    }, TYPEAHEAD_DEBOUNCE_MS);
     onCleanup(() => {
-      clearTimeout(timer);
-      controller.abort();
+      window.clearTimeout(suggestTimer);
+      window.clearTimeout(typeaheadTimer);
+      suggestCtrl.abort();
+      typeaheadCtrl.abort();
     });
   });
-  createEffect(on(() => draft().trim() === '', (empty) => { if (empty) batch(() => { setSuggestions([]); setTypeahead([]); }); }));
 
-  const shownSuggestions = () => {
-    const typed = draft().trim().toLowerCase();
-    return suggestions().filter((s) => s.trim().toLowerCase() !== typed).slice(0, 4);
-  };
-  const typeaheadRows = () => typeahead().slice(0, 5);
+  const shownSuggestions = createMemo(() => {
+    const seen = new Set<string>([draft().trim().toLowerCase()]);
+    const out: string[] = [];
+    for (const raw of suggestions()) {
+      const text = raw.trim();
+      const key = text.toLowerCase();
+      if (!text || seen.has(key)) continue;
+      seen.add(key);
+      out.push(text);
+      if (out.length >= 3) break;
+    }
+    return out;
+  });
+  const typeaheadRows = createMemo(() => typeahead().slice(0, 8));
 
   const [activeIndex, setActiveIndex] = createSignal(-1);
-  createEffect(on([draft, suggestOpen], () => setActiveIndex(-1)));
-
   const suggestTotal = () => (suggestOpen() ? shownSuggestions().length + typeaheadRows().length : 0);
+  createEffect(() => {
+    const total = suggestTotal();
+    setActiveIndex((prev) => (prev >= total ? -1 : prev));
+  });
   const scrollActiveIntoView = () => {
     requestAnimationFrame(() => {
       document.querySelector('[data-suggest-active="true"]')?.scrollIntoView({ block: 'nearest' });
@@ -626,63 +684,117 @@ export default function SearchPage() {
     </>
   );
 
-  /* VyuneHD-style stretched floating Liquid Glass suggestions dropdown anchored beneath SearchBar */
+  /* Exact Liquid Glass suggestions dropdown ported from vyune-—-feel-every-frequency */
   const SuggestDropdown = () => (
     <Show when={suggestOpen() && suggestTotal() > 0}>
       <div
         role="listbox"
         aria-label="Search suggestions"
-        class="vy-suggestions absolute top-[calc(100%+8px)] inset-x-0 z-40 max-h-[min(58vh,460px)] overflow-y-auto p-1.5"
-        onMouseDown={(e) => e.preventDefault()}
+        class="suggestions"
+        onMouseDown={(e) => {
+          // Keep focus long enough for click handlers on rows and nested album links to fire.
+          e.preventDefault();
+        }}
       >
         <For each={shownSuggestions()}>
           {(text, index) => {
             const active = () => activeIndex() === index();
             return (
               <div
+                role="option"
+                aria-selected={active()}
                 data-suggest-active={active() ? 'true' : undefined}
-                class={`${rowBase} ${active() ? 'bg-white/[0.14] shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.22)]' : ''}`}
+                class="suggestion-row suggestion-query"
                 onMouseEnter={() => setActiveIndex(index())}
+                onClick={() => submit(text)}
               >
-                <button class="flex min-w-0 flex-1 items-center gap-3 text-left outline-none" onClick={() => submit(text)}>
-                  <svg viewBox="0 0 24 24" class="ml-1.5 size-4 flex-none text-secondary" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
-                  <span class="truncate type-body">{text}</span>
-                </button>
-                <button class="grid size-8 flex-none place-items-center rounded-full text-secondary hover:text-primary" aria-label={`Use “${text}” in the search field`} onClick={() => setDraft(text)}>
-                  <svg viewBox="0 0 24 24" class="size-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 17L7 7M7 15V7h8" /></svg>
-                </button>
+                <span class="suggestion-lens" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" class="size-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+                </span>
+                <span class="suggestion-copy">
+                  <span class="suggestion-title">
+                    <strong>{text}</strong>
+                  </span>
+                </span>
               </div>
             );
           }}
         </For>
-        <Show when={shownSuggestions().length && typeaheadRows().length}>
-          <div class="mx-2 my-1.5 h-px bg-white/[0.12]" />
-        </Show>
         <For each={typeaheadRows()}>
           {(row, index) => {
             const idx = () => shownSuggestions().length + index();
             const active = () => activeIndex() === idx();
+            const isBrowse = row.kind === 'browse';
+            const browseItem = isBrowse ? (row.item as BrowseItem) : null;
+            const track = !isBrowse ? row.track : null;
+            const isArtist = browseItem?.kind === 'artist';
+            const title = browseItem ? browseItem.title : track!.title;
+            const thumb = browseItem ? browseItem.thumb : track!.thumb;
+            const albumTitle = track?.album || '';
+            const albumLink = track?.albumId ? albumHref(track.albumId) : null;
+            const artists = track?.artists?.length ? track.artists.join(', ') : track?.channel || '';
             return (
-              <div onMouseEnter={() => setActiveIndex(idx())}>
-                {row.kind === 'browse' ? (
-                  <BrowseRow
-                    item={row.item as BrowseItem}
-                    active={active()}
-                    onOpen={() => {
-                      setFocused(false);
-                      remember(row.item as BrowseItem);
-                    }}
-                  />
-                ) : (
-                  <SongRow
-                    track={row.track}
-                    active={active()}
-                    onPlay={() => {
-                      setFocused(false);
-                      playFrom(row.track);
-                    }}
-                  />
-                )}
+              <div
+                role="option"
+                aria-selected={active()}
+                data-suggest-active={active() ? 'true' : undefined}
+                class="suggestion-row"
+                onMouseEnter={() => setActiveIndex(idx())}
+                onPointerDown={() => {
+                  if (track) playerStore.prefetch(track);
+                }}
+                onClick={() => {
+                  setFocused(false);
+                  setActiveIndex(-1);
+                  if (browseItem) {
+                    remember(browseItem);
+                    nav(hrefFor(browseItem.kind, browseItem.id) || '/');
+                  } else if (track) {
+                    playFrom(track);
+                  }
+                }}
+              >
+                <span class="suggestion-art" data-round={isArtist ? 'true' : undefined}>
+                  <Artwork src={thumb} track={track ?? undefined} displayWidth={48} radius={isArtist ? '50%' : '6px'} />
+                </span>
+                <span class="suggestion-copy">
+                  <span class="suggestion-title">
+                    <strong>{title}</strong>
+                    <Show when={track?.explicit}>
+                      <ExplicitBadge size={12} />
+                    </Show>
+                  </span>
+                  <span class="suggestion-sub">
+                    <Show
+                      when={browseItem}
+                      fallback={
+                        <>
+                          <span>{artists}</span>
+                          <Show when={albumLink && albumTitle}>
+                            <span aria-hidden="true"> · </span>
+                            <a
+                              class="artist-link"
+                              href={albumLink!}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                if (event.metaKey || event.altKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+                                event.preventDefault();
+                                setFocused(false);
+                                setActiveIndex(-1);
+                                nav(albumLink!);
+                              }}
+                            >
+                              {albumTitle}
+                            </a>
+                          </Show>
+                        </>
+                      }
+                    >
+                      {(item) => (item().kind === 'artist' ? 'Artist' : item().subtitle || item().kind)}
+                    </Show>
+                  </span>
+                </span>
+                <small class="suggestion-kind">{browseItem ? browseItem.kind : 'song'}</small>
               </div>
             );
           }}
@@ -732,7 +844,7 @@ export default function SearchPage() {
           value={draft()}
           autofocus={!submitted()}
           onFocusChange={setFocused}
-          onInput={setDraft}
+          onInput={handleDraftInput}
           onSubmit={submit}
           onKeyDown={onSearchKeyDown}
           onClear={() => {

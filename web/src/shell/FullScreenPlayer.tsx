@@ -50,7 +50,7 @@ function MvMirrorCanvas(props: { video: HTMLVideoElement | null; barScale?: numb
     let vfcId = 0;
     const hasVfc = typeof (vid as HTMLVideoElement & { requestVideoFrameCallback?: unknown }).requestVideoFrameCallback === 'function';
 
-    const draw = () => {
+    const drawFrame = () => {
       if (stopped) return;
       const vw = vid.videoWidth;
       const vh = vid.videoHeight;
@@ -70,6 +70,10 @@ function MvMirrorCanvas(props: { video: HTMLVideoElement | null; barScale?: numb
         const sy = (vh - sh) * 0.5;
         ctx.drawImage(vid, sx, sy, sw, sh, 0, 0, cw, ch);
       }
+    };
+
+    const draw = () => {
+      drawFrame();
       schedule();
     };
 
@@ -86,20 +90,23 @@ function MvMirrorCanvas(props: { video: HTMLVideoElement | null; barScale?: numb
       if (!rafId && !vfcId) draw();
     };
 
+    const ro = new ResizeObserver(drawFrame);
+    ro.observe(canvas);
     vid.addEventListener('play', onWake);
-    vid.addEventListener('seeked', draw);
-    vid.addEventListener('loadeddata', draw);
+    vid.addEventListener('seeked', drawFrame);
+    vid.addEventListener('loadeddata', drawFrame);
     draw();
 
     onCleanup(() => {
       stopped = true;
+      ro.disconnect();
       if (rafId) cancelAnimationFrame(rafId);
       if (vfcId && typeof (vid as HTMLVideoElement & { cancelVideoFrameCallback?: (id: number) => void }).cancelVideoFrameCallback === 'function') {
         (vid as HTMLVideoElement & { cancelVideoFrameCallback: (id: number) => void }).cancelVideoFrameCallback(vfcId);
       }
       vid.removeEventListener('play', onWake);
-      vid.removeEventListener('seeked', draw);
-      vid.removeEventListener('loadeddata', draw);
+      vid.removeEventListener('seeked', drawFrame);
+      vid.removeEventListener('loadeddata', drawFrame);
     });
   });
 
@@ -272,6 +279,12 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
   const [mvBarScale, setMvBarScale] = createSignal(1);
   const [cinemaLyrics, setCinemaLyrics] = createSignal(true);
   const [stageRect, setStageRect] = createSignal<{ top: number; left: number; width: number; height: number } | null>(null);
+  const [lyricsMorph, setLyricsMorph] = createSignal<'expanding' | 'collapsing' | null>(null);
+  const [morphFrom, setMorphFrom] = createSignal<{ top: number; left: number; width: number; height: number; radius: string } | null>(null);
+  const [morphTo, setMorphTo] = createSignal<{ top: number; left: number; width: number; height: number; radius: string } | null>(null);
+  const [morphActive, setMorphActive] = createSignal(false);
+  let morphTimer = 0;
+  let morphRaf = 0;
   const tint = useSongTint();
 
   let close!: HTMLButtonElement;
@@ -586,6 +599,8 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
   });
   onCleanup(() => {
     if (holoRaf) cancelAnimationFrame(holoRaf);
+    if (morphRaf) cancelAnimationFrame(morphRaf);
+    window.clearTimeout(morphTimer);
   });
 
   const toggleBrowserFullScreen = () => {
@@ -603,10 +618,60 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
 
   const enterCinema = () => {
     resetTilt();
+    if (showLyricsState() && artModeStore.mode === 'mv' && mvReady() && posterRef?.isConnected && !reducedMotion()) {
+      const r = posterRef.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        window.clearTimeout(morphTimer);
+        if (morphRaf) cancelAnimationFrame(morphRaf);
+        setMorphFrom({ top: r.top, left: r.left, width: r.width, height: r.height, radius: '12px' });
+        setMorphTo({ top: 0, left: 0, width: window.innerWidth, height: window.innerHeight, radius: '0px' });
+        setMorphActive(false);
+        setLyricsMorph('expanding');
+        artModeStore.setCinema(true);
+        morphRaf = requestAnimationFrame(() => {
+          morphRaf = requestAnimationFrame(() => {
+            morphRaf = 0;
+            setMorphActive(true);
+          });
+        });
+        morphTimer = window.setTimeout(() => {
+          setLyricsMorph(null);
+          setMorphActive(false);
+        }, 540);
+        return;
+      }
+    }
     artModeStore.setCinema(true);
   };
 
   const exitCinema = () => {
+    if (showLyricsState() && artModeStore.mode === 'mv' && mvReady() && !reducedMotion()) {
+      const dest = stageRect() ?? (posterRef?.isConnected ? posterRef.getBoundingClientRect() : null);
+      if (dest && dest.width > 0 && dest.height > 0) {
+        window.clearTimeout(morphTimer);
+        if (morphRaf) cancelAnimationFrame(morphRaf);
+        setMorphFrom({ top: 0, left: 0, width: window.innerWidth, height: window.innerHeight, radius: '0px' });
+        setMorphTo({ top: dest.top, left: dest.left, width: dest.width, height: dest.height, radius: '12px' });
+        setMorphActive(false);
+        setLyricsMorph('collapsing');
+        artModeStore.setCinema(false);
+        morphRaf = requestAnimationFrame(() => {
+          const fresh = posterRef?.isConnected ? posterRef.getBoundingClientRect() : null;
+          if (fresh && fresh.width > 0 && fresh.height > 0) {
+            setMorphTo({ top: fresh.top, left: fresh.left, width: fresh.width, height: fresh.height, radius: '12px' });
+          }
+          morphRaf = requestAnimationFrame(() => {
+            morphRaf = 0;
+            setMorphActive(true);
+          });
+        });
+        morphTimer = window.setTimeout(() => {
+          setLyricsMorph(null);
+          setMorphActive(false);
+        }, 540);
+        return;
+      }
+    }
     artModeStore.setCinema(false);
   };
 
@@ -811,7 +876,7 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
             <Show when={artModeStore.mode === 'mv' && settled() && !playerStore.loading}>
               <div
                 class={`fixed overflow-hidden bg-transparent transition-[top,left,width,height,border-radius,opacity,box-shadow] duration-[520ms] ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[top,left,width,height,border-radius] ${
-                  cinema()
+                  cinema() && lyricsMorph() !== 'expanding'
                     ? 'z-20 cursor-pointer shadow-none'
                     : showLyrics() && isMvActive()
                       ? 'z-0 opacity-100 pointer-events-none shadow-none'
@@ -853,9 +918,13 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
                   onBarScale={setMvBarScale}
                   class="relative z-[1] size-full"
                 />
-                {/* Clean, bright Apple liquid-glass frosted veil in Lyrics mode — zero heavy darkness */}
-                <Show when={showLyrics() && isMvActive() && !cinema()}>
-                  <div class="pointer-events-none absolute inset-0 z-[2] bg-black/28 backdrop-blur-[18px] backdrop-saturate-[1.5] transition-opacity duration-500" />
+                {/* Clean, bright Apple liquid-glass frosted veil in Lyrics mode — smoothly fades for Cinema morph */}
+                <Show when={showLyrics() && isMvActive()}>
+                  <div
+                    class={`pointer-events-none absolute inset-0 z-[2] bg-black/28 backdrop-blur-[18px] backdrop-saturate-[1.5] transition-opacity duration-[520ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      cinema() ? 'opacity-0' : 'opacity-100'
+                    }`}
+                  />
                 </Show>
                 <Show when={!cinema() && !showLyrics() && isMvActive()}>
                   <button
@@ -873,6 +942,28 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
                   </button>
                 </Show>
               </div>
+            </Show>
+
+            {/* Lyrics-mode mini MV ↔ Cinema morph layer (mirrors the already-playing background MV with zero extra decode) */}
+            <Show when={lyricsMorph() && morphFrom() && morphTo() && isMvActive()}>
+              {(() => {
+                const frame = () => (morphActive() ? morphTo()! : morphFrom()!);
+                return (
+                  <div
+                    class="pointer-events-none fixed z-20 overflow-hidden bg-black/30 shadow-[0_28px_70px_rgba(0,0,0,0.65)] transition-[top,left,width,height,border-radius,box-shadow] duration-[520ms] ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[top,left,width,height,border-radius]"
+                    style={{
+                      top: `${frame().top}px`,
+                      left: `${frame().left}px`,
+                      width: `${frame().width}px`,
+                      height: `${frame().height}px`,
+                      'border-radius': frame().radius,
+                    }}
+                    aria-hidden="true"
+                  >
+                    <MvMirrorCanvas video={motionVideo()} barScale={mvBarScale()} />
+                  </div>
+                );
+              })()}
             </Show>
 
             <Show when={cinema()}>
@@ -1044,7 +1135,11 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
 
                     {/* Layer 3: Crisp 16:9 Live MV Mirror in Lyrics Mode (reuses background MV frame-for-frame, crops black bars) */}
                     <Show when={showLyrics() && isMvActive() && !cinema()}>
-                      <div class="absolute inset-0 z-10 size-full overflow-hidden rounded-[12px] bg-transparent">
+                      <div
+                        class={`absolute inset-0 z-10 size-full overflow-hidden rounded-[12px] bg-transparent ${
+                          lyricsMorph() ? 'opacity-0' : 'opacity-100'
+                        }`}
+                      >
                         <MvMirrorCanvas video={motionVideo()} barScale={mvBarScale()} />
                         <button
                           type="button"

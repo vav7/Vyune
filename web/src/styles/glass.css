@@ -424,7 +424,9 @@ textarea:focus-visible {
 button:enabled:active > .vy-icon, button:enabled:active > svg { scale: 0.82; }
 
 /* ------------------------------------------------------------------ */
-/* Menus & Draw-down boxes: crisp high-resolution Liquid Glass        */
+/* Menus & Search suggestions: exact Liquid Glass surface & metrics   */
+/* Ported from vyune-—-feel-every-frequency/src/styles/menus.css      */
+/* and catalog.css / polish.css.                                      */
 /* ------------------------------------------------------------------ */
 .vy-chip-glass {
   background: rgba(18, 18, 18, 0.40);
@@ -439,54 +441,314 @@ button:enabled:active > .vy-icon, button:enabled:active > svg { scale: 0.82; }
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
-.vy-menu {
-  background: rgba(18, 18, 18, 0.42) !important;
-  backdrop-filter: blur(18px) saturate(1.55) !important;
-  -webkit-backdrop-filter: blur(18px) saturate(1.55) !important;
-  border: 0.5px solid rgba(255, 255, 255, 0.12) !important;
-  border-radius: 19px !important;
-  box-shadow:
-    0 14px 38px rgba(0, 0, 0, 0.42),
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.44),
-    inset 0 -0.5px 0 rgba(255, 255, 255, 0.08) !important;
-  transform: translateZ(0);
+
+.song-menu {
+  position: fixed;
+  isolation: isolate;
+  min-width: min(276px, calc(100vw - 24px));
+  max-width: min(306px, calc(100vw - 24px));
+  padding: var(--lg-pad-menu);
+  border-radius: var(--lg-radius-menu);
+  background: var(--lg-menu-bg);
+  backdrop-filter: var(--lg-backdrop);
+  -webkit-backdrop-filter: var(--lg-backdrop);
+  border: 0;
+  box-shadow: var(--lg-shadow);
+  color: var(--systemPrimary);
+  text-align: left;
+  font: 600 14px var(--font-family);
+  letter-spacing: -0.01em;
+  overflow: hidden;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
-.vy-menu [role^='menuitem'] { transition: background-color 120ms ease; }
-.vy-menu [role^='menuitem']:active { opacity: 0.85; }
-
-/* VyuneHD clear specular Liquid Glass panels (zero bluish/chalky haze) */
-.vy-glass-pane {
-  background:
-    linear-gradient(145deg, rgba(255, 255, 255, 0.13), transparent 55%, rgba(255, 255, 255, 0.04)),
-    rgba(12, 12, 14, 0.30);
-  backdrop-filter: blur(26px) saturate(2.1) brightness(1.06);
-  -webkit-backdrop-filter: blur(26px) saturate(2.1) brightness(1.06);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    0 14px 36px -10px rgba(0, 0, 0, 0.44);
+.song-menu::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 0.75px;
+  background: var(--lg-rim);
+  pointer-events: none;
+  z-index: 2;
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
 }
-
-.vy-suggestions {
-  background:
-    linear-gradient(145deg, rgba(255, 255, 255, 0.14), transparent 55%, rgba(255, 255, 255, 0.05)),
-    rgba(12, 12, 14, 0.58);
-  backdrop-filter: blur(32px) saturate(2.15) brightness(1.08);
-  -webkit-backdrop-filter: blur(32px) saturate(2.15) brightness(1.08);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.26),
-    0 20px 52px -12px rgba(0, 0, 0, 0.62);
-  border-radius: 19px;
+.song-menu [data-glass-list] {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+  overflow-y: auto;
+  overflow-x: hidden;
   scrollbar-width: none;
-  animation: vy-suggest-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  -ms-overflow-style: none;
+  overscroll-behavior: contain;
+  border-radius: var(--lg-radius-item);
 }
-.vy-suggestions::-webkit-scrollbar { display: none; }
+.song-menu [data-glass-list]::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.song-menu [role^='menuitem'] {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 36px;
+  flex: none;
+  padding: 5px 10px;
+  border-radius: var(--lg-radius-item);
+  color: var(--systemPrimary);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+  transition:
+    background-color 95ms ease,
+    transform 90ms ease;
+}
+.song-menu [role^='menuitem'] svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  opacity: var(--lg-icon-opacity);
+}
+.song-menu [role^='menuitem']:enabled:is(:hover, :focus-visible, [data-highlighted]) {
+  background: var(--lg-item-hover);
+}
+.song-menu [role^='menuitem']:enabled:active {
+  background: var(--lg-item-active);
+  transform: scale(0.985);
+}
+.song-menu [role^='menuitem']:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.song-menu [role^='menuitem'][data-destructive] {
+  color: #ff6b81;
+}
+.song-menu hr {
+  height: 0.5px;
+  flex: none;
+  background: var(--lg-divider);
+  margin: 4px 12px;
+  border: 0;
+}
+@media (pointer: coarse) {
+  .song-menu [role^='menuitem'] {
+    min-height: 44px;
+  }
+}
 
-@keyframes vy-suggest-in {
-  from { opacity: 0; transform: translate3d(0, -6px, 0); }
-  to   { opacity: 1; transform: translate3d(0, 0, 0); }
+/* Liquid Glass surface panes (used by Search page cards & field) */
+.vy-glass-pane {
+  background: var(--lg-pane-bg);
+  backdrop-filter: var(--lg-backdrop);
+  -webkit-backdrop-filter: var(--lg-backdrop);
+  border: 0.75px solid rgba(255, 255, 255, 0.14);
+  box-shadow: var(--lg-shadow);
+}
+
+/* Search suggestions dropdown — exact Liquid Glass metrics & motion */
+.suggestions {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  z-index: 45;
+  display: grid;
+  gap: 2px;
+  max-height: 62vh;
+  padding: var(--lg-pad-menu);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  border-radius: var(--lg-radius-menu);
+  background: var(--lg-search-bg);
+  backdrop-filter: var(--lg-backdrop);
+  -webkit-backdrop-filter: var(--lg-backdrop);
+  border: 0;
+  box-shadow: var(--lg-shadow);
+  color: var(--systemPrimary);
+  transform-origin: top center;
+  transform: translateZ(0);
+}
+.suggestions::-webkit-scrollbar { display: none; }
+.suggestions::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  border-radius: inherit;
+  padding: 0.75px;
+  background: var(--lg-rim);
+  pointer-events: none;
+  z-index: 2;
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+.suggestions .suggestion-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 8px 10px;
+  border-radius: var(--lg-radius-item);
+  color: var(--systemPrimary);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 170ms ease,
+    transform 90ms ease;
+}
+.suggestions .suggestion-row + .suggestion-row::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: 12px;
+  right: 12px;
+  height: 0.5px;
+  background: var(--lg-divider);
+  pointer-events: none;
+  opacity: 0.7;
+}
+.suggestions .suggestion-query {
+  padding: 5px 10px;
+  min-height: 36px;
+}
+.suggestions .suggestion-row:is(:hover, [aria-selected='true']) {
+  background: var(--lg-item-hover);
+}
+.suggestions .suggestion-row:active {
+  background: var(--lg-item-active);
+  transform: scale(0.985);
+}
+.suggestions .suggestion-art {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 6px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.06);
+}
+.suggestions .suggestion-art[data-round='true'] {
+  border-radius: 50%;
+}
+.suggestions .suggestion-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 0;
+}
+.suggestions .suggestion-lens {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.68);
+}
+.suggestions .suggestion-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.suggestions .suggestion-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.suggestions .suggestion-title strong {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.suggestions .suggestion-sub {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.68);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.suggestions .suggestion-sub .artist-link {
+  color: rgba(255, 255, 255, 0.78);
+  text-decoration: none;
+}
+.suggestions .suggestion-sub .artist-link:hover {
+  color: #fff;
+  text-decoration: underline;
+}
+.suggestions .suggestion-kind {
+  margin-left: auto;
+  flex: none;
+  color: rgba(255, 255, 255, 0.48);
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: capitalize;
+  padding-left: 6px;
+}
+@media (pointer: coarse) {
+  .suggestions .suggestion-row,
+  .suggestions .suggestion-query {
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .suggestions {
+    animation:
+      lg-suggestions-fade var(--lg-open-opacity) both,
+      lg-suggestions-pop var(--lg-open-transform) both;
+  }
+  @keyframes lg-suggestions-fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes lg-suggestions-pop {
+    from {
+      scale: 0.88;
+      translate: 0 -4px;
+    }
+    to {
+      scale: 1;
+      translate: 0 0;
+    }
+  }
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  .song-menu { background: var(--lg-menu-bg-fallback); }
+  .suggestions { background: var(--lg-menu-bg-fallback); }
 }
 
 @keyframes vy-result-drop {
@@ -498,7 +760,7 @@ button:enabled:active > .vy-icon, button:enabled:active > svg { scale: 0.82; }
   animation-delay: calc(var(--i, 0) * 35ms);
 }
 @media (prefers-reduced-motion: reduce) {
-  .vy-suggestions, [data-search-drop] { animation: none !important; }
+  .suggestions, [data-search-drop] { animation: none !important; }
 }
 
 /* ------------------------------------------------------------------ */
@@ -727,7 +989,7 @@ button:enabled:active > .vy-icon, button:enabled:active > svg { scale: 0.82; }
 /* Centralized reduced-motion overrides                               */
 /* ------------------------------------------------------------------ */
 @media (prefers-reduced-motion: reduce) {
-  .vy-menu > *,
+  .song-menu > *,
   .vy-star[data-burst]::after,
   .vy-repeat-one,
   .vy-lyrics-active,
@@ -735,7 +997,7 @@ button:enabled:active > .vy-icon, button:enabled:active > svg { scale: 0.82; }
     animation: none !important;
   }
   .vy-icon,
-  .vy-menu [role^='menuitem'],
+  .song-menu [role^='menuitem'],
   .vy-scrub-track,
   .vy-scrub-thumb,
   .pp-morph path,

@@ -31,7 +31,7 @@ export function ArtModeMenu() {
       </button>
       <Show when={anchor()}>
         {(btn) => (
-          <Menu anchor={btn()} placement="below-end" onClose={close} label="Artwork options" class="w-52">
+          <Menu anchor={btn()} placement="below-end" onClose={close} label="Artwork options">
             <For each={ART_MODES}>
               {(item) => (
                 <MenuItem

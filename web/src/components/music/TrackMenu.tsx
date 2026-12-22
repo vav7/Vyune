@@ -1,21 +1,27 @@
-import { createMemo, createSignal } from 'solid-js';
-import { Link2, ListEnd, ListStart, MoreHorizontal, Radio, Star } from 'lucide-solid';
+import { createSignal } from 'solid-js';
+import { useNavigate } from '@solidjs/router';
+import { Disc3, Link2, ListEnd, ListStart, MicVocal, MoreHorizontal, Radio } from 'lucide-solid';
 import { Icon } from '@/components/icons/Icon';
 import { Menu, MenuItem, MenuSeparator } from '@/components/Menu';
+import { albumHref, artistLink } from '@/components/music/links';
 import type { Track } from '@/lib/types';
 import { playerStore } from '@/store/player';
 
 /**
- * The ⋯ button at the end of a track row (report §14): queue actions, the
- * device's favorite, radio, and a share link for catalogue tracks.
+ * Track ⋯ dropdown menu — exact options, icons, and Liquid Glass metrics
+ * ported from vyune-—-feel-every-frequency/src/experience/TrackMenu.tsx.
  */
 export function TrackMenu(props: { track: Track; class?: string }) {
+  const nav = useNavigate();
   const [anchor, setAnchor] = createSignal<HTMLElement | null>(null);
   const close = () => setAnchor(null);
-  const liked = createMemo(() => playerStore.favorites.some((f) => f.id === props.track.id));
+  const artistUrl = () => artistLink(props.track.artistIds?.[0], props.track.artists?.[0] || '');
+  const albumUrl = () => albumHref(props.track.albumId);
+
   return (
     <>
       <button
+        type="button"
         class={`vy-more ${props.class ?? ''}`}
         aria-label={`More options for ${props.track.title}`}
         aria-haspopup="menu"
@@ -30,39 +36,53 @@ export function TrackMenu(props: { track: Track; class?: string }) {
         <Icon of={MoreHorizontal} size={18} />
       </button>
       {anchor() && (
-        <Menu anchor={anchor()!} onClose={close} label={props.track.title}>
-          <MenuItem icon={<Icon of={ListStart} size={16} />} onSelect={() => playerStore.enqueueNext(props.track)}>
-            Play Next
+        <Menu anchor={anchor()!} onClose={close} label="Player options">
+          <MenuItem icon={<Icon of={ListStart} size={18} />} onSelect={() => playerStore.enqueueNext(props.track)}>
+            Play next
           </MenuItem>
-          <MenuItem icon={<Icon of={ListEnd} size={16} />} onSelect={() => playerStore.enqueue(props.track)}>
-            Add to Queue
+          <MenuItem icon={<Icon of={ListEnd} size={18} />} onSelect={() => playerStore.enqueue(props.track)}>
+            Add to queue
           </MenuItem>
-          {props.track.source === 'yt' && (
-            <MenuItem icon={<Icon of={Radio} size={16} />} onSelect={() => void playerStore.startRadio(props.track)}>
-              Start Radio
+          <MenuItem icon={<Icon of={Radio} size={18} />} onSelect={() => void playerStore.startRadio(props.track)}>
+            Start radio
+          </MenuItem>
+          <MenuSeparator />
+          {artistUrl() && (
+            <MenuItem
+              icon={<Icon of={MicVocal} size={18} />}
+              onSelect={() => {
+                playerStore.setFullscreen(false);
+                nav(artistUrl()!);
+              }}
+            >
+              Go to artist
+            </MenuItem>
+          )}
+          {albumUrl() && (
+            <MenuItem
+              icon={<Icon of={Disc3} size={18} />}
+              onSelect={() => {
+                playerStore.setFullscreen(false);
+                nav(albumUrl()!);
+              }}
+            >
+              Go to album
             </MenuItem>
           )}
           <MenuSeparator />
           <MenuItem
-            icon={<Icon of={Star} size={16} fill={liked() ? 'currentColor' : 'none'} />}
-            onSelect={() => {
-              const added = playerStore.toggleFavorite(props.track);
-              playerStore.showToast(added ? `♥ ${props.track.title}` : `Removed ${props.track.title}`);
+            icon={<Icon of={Link2} size={18} />}
+            onSelect={async () => {
+              try {
+                await navigator.clipboard.writeText(`${location.origin}/t/${encodeURIComponent(props.track.id)}`);
+                playerStore.showToast('Link copied');
+              } catch {
+                playerStore.showToast('Could not copy link');
+              }
             }}
           >
-            {liked() ? 'Unfavorite' : 'Favorite'}
+            Copy song link
           </MenuItem>
-          {props.track.source === 'yt' && (
-            <MenuItem
-              icon={<Icon of={Link2} size={16} />}
-              onSelect={() => {
-                void navigator.clipboard?.writeText(`${location.origin}/t/${props.track.id}`);
-                playerStore.showToast('Share link copied');
-              }}
-            >
-              Copy Share Link
-            </MenuItem>
-          )}
         </Menu>
       )}
     </>

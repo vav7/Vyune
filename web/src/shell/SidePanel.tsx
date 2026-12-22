@@ -1,6 +1,4 @@
 import { createEffect, createMemo, createSignal, lazy, onCleanup, Show, Suspense } from 'solid-js';
-import { PanelRight } from 'lucide-solid';
-import { Icon } from '@/components/icons/Icon';
 import { playerStore } from '@/store/player';
 import { uiStore, type SidePanel as SidePanelKind } from '@/store/ui';
 import { UpNext } from './UpNext';
@@ -98,7 +96,7 @@ export function SidePanel() {
   /**
    * Press and hold the grip to lift the lyrics out of the side panel; drag it
    * anywhere on screen. Once it is a window the grip drags at once, and a
-   * double-click (or the dock button) puts it back. Positions are viewport
+   * double-click puts it back. Positions are viewport
    * coordinates: the card is `fixed`, so the 300px column it came from neither
    * clips it nor limits where it can go.
    */
@@ -160,17 +158,6 @@ export function SidePanel() {
             >
               <span class="h-1 w-10 rounded-full bg-white/30" />
             </div>
-            <Show when={floating()}>
-              <button
-                type="button"
-                class="absolute right-2 top-1 z-[4] grid size-6 place-items-center rounded-full text-white/60 transition-colors hover:bg-white/15 hover:text-white max-sm:hidden"
-                aria-label="Dock lyrics back into the side panel"
-                title="Dock lyrics"
-                onClick={() => uiStore.setLyricsFloat(null)}
-              >
-                <Icon of={PanelRight} size={14} />
-              </button>
-            </Show>
           </Show>
           <div class="relative z-[1] flex min-h-0 flex-1 flex-col">
             <Show when={active === 'up-next'} fallback={

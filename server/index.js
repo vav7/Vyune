@@ -25,6 +25,7 @@ import { isNotArtist } from './yt.js';
 import * as saavn from './saavn.js';
 import { artistImages } from './artistimages.js';
 import { normalizeFilter, searchContinuation, searchPage, searchSuggestions, searchTypeahead } from './search.js';
+import { mergeSearchPages } from './search-quality.js';
 import { identify } from './identify.js';
 import { registerProxies, streamMedia } from './proxy.js';
 import { globalTopTracks, globalChartPlaylists } from './globalcharts.js';
@@ -155,7 +156,9 @@ app.get('/api/search/typeahead', async (c) => {
   if (!q) return c.json({ rows: [] });
   const rows = await suggestCache.resolve(`ta:${q.toLowerCase()}`, async () => {
     const found = await searchTypeahead(q);
-    return found?.length ? found : null; // an empty answer is a hiccup, never kept
+    if (!found?.length) return null; // an empty answer is a hiccup, never kept
+    const ranked = mergeSearchPages([found], q);
+    return ranked.length ? ranked : found;
   });
   return c.json({ rows: rows || [] });
 });
@@ -167,7 +170,17 @@ app.get('/api/suggest', async (c) => {
   const items =
     (await suggestCache.resolve(`sg:${q.toLowerCase()}`, async () => {
       const found = await searchSuggestions(q);
-      return found.length ? found : null;
+      if (!found.length) return null;
+      const seen = new Set();
+      const cleaned = [];
+      for (const item of found) {
+        const text = String(item || '').trim();
+        const key = text.toLowerCase();
+        if (!text || seen.has(key)) continue;
+        seen.add(key);
+        cleaned.push(text);
+      }
+      return cleaned.length ? cleaned : null;
     })) || [];
   return c.json({ items });
 });

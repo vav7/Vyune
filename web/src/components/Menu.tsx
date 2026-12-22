@@ -3,7 +3,7 @@ import { Portal } from 'solid-js/web';
 import { autoUpdate, computePosition, flip, offset, shift, size, type Placement } from '@floating-ui/dom';
 import { Check } from 'lucide-solid';
 import { Icon } from '@/components/icons/Icon';
-import { animate, prefersReducedMotion, SPRING_MENU } from '@/lib/motion';
+import { animate, prefersReducedMotion } from '@/lib/motion';
 
 export type MenuPlacement = 'above-start' | 'above-end' | 'below-start' | 'below-end';
 
@@ -39,8 +39,11 @@ export function useMenuClose() {
 }
 
 /**
- * Apple's contextual menu: positioned cleanly via Floating UI (viewport flip/shift/size),
- * sprung in via GPU Motion transforms so opening/closing runs at a locked 60/120fps.
+ * Liquid Glass contextual menu ported from vyune-—-feel-every-frequency
+ * (`menus.css` + `Options.tsx` calibrated spring timing and metrics):
+ *  - Positioned cleanly via Floating UI (viewport flip/shift/size).
+ *  - `min-width: 276px`, `max-width: 306px`, `16px` radius, `6px` pad, `10px` concentric items.
+ *  - `opacity 140ms ease-out`, `scale 0.88 -> 1` & `y ±4px -> 0` over `360ms cubic-bezier(0.2, 1.12, 0.35, 1)`.
  */
 export function Menu(props: MenuProps) {
   const [position, setPosition] = createSignal<JSX.CSSProperties>({
@@ -57,23 +60,22 @@ export function Menu(props: MenuProps) {
 
   const updatePosition = async () => {
     if (!panelRef || !props.anchor?.isConnected || closed) return;
-    const { x, y, placement: resolved, middlewareData } = await computePosition(props.anchor, panelRef, {
+    const { x, y, placement: resolved } = await computePosition(props.anchor, panelRef, {
       strategy: 'fixed',
       placement: FLOATING_PLACEMENT[placement()],
       middleware: [
-        offset(8),
-        flip({ padding: 8 }),
-        shift({ padding: 8 }),
+        offset(10),
+        flip({ padding: 12 }),
+        shift({ padding: 12 }),
         size({
-          padding: 10,
+          padding: 12,
           apply({ availableHeight, elements }) {
-            elements.floating.style.maxHeight = `${Math.max(160, Math.floor(availableHeight))}px`;
+            elements.floating.style.maxHeight = `${Math.max(140, Math.min(520, Math.floor(availableHeight)))}px`;
           },
         }),
       ],
     });
     if (closed) return;
-    void middlewareData;
     setPosition({
       position: 'fixed',
       left: `${Math.round(x)}px`,
@@ -92,14 +94,22 @@ export function Menu(props: MenuProps) {
       return;
     }
     const reduce = prefersReducedMotion();
+    if (reduce) {
+      const anim = animate(panelRef, { opacity: [1, 0] }, { duration: 0.12, ease: 'easeIn' });
+      anim.then(() => props.onClose(), () => props.onClose());
+      return;
+    }
     const anim = animate(
       panelRef,
       {
         opacity: [1, 0],
         scale: [1, 0.94],
-        y: [0, isAbove() ? 4 : -4],
+        y: [0, isAbove() ? 2 : -2],
       },
-      { duration: reduce ? 0.01 : 0.12, ease: [0.4, 0, 1, 1] },
+      {
+        duration: 0.22,
+        ease: [0.4, 0, 1, 1],
+      },
     );
     anim.then(() => props.onClose(), () => props.onClose());
   };
@@ -108,25 +118,19 @@ export function Menu(props: MenuProps) {
     void updatePosition().then(() => {
       if (closed || !panelRef?.isConnected) return;
       const reduce = prefersReducedMotion();
+      if (reduce) {
+        animate(panelRef, { opacity: [0, 1] }, { duration: 0.12, ease: 'easeOut' });
+        return;
+      }
+      animate(panelRef, { opacity: [0, 1] }, { duration: 0.14, ease: 'easeOut' });
       animate(
         panelRef,
         {
-          opacity: [0, 1],
-          scale: [0.9, 1],
-          y: [isAbove() ? 6 : -6, 0],
+          scale: [0.88, 1],
+          y: [isAbove() ? 4 : -4, 0],
         },
-        reduce ? { duration: 0.01 } : SPRING_MENU,
+        { duration: 0.36, ease: [0.2, 1.12, 0.35, 1] },
       );
-      if (!reduce) {
-        const children = [...panelRef.children].slice(0, 10) as HTMLElement[];
-        children.forEach((child, i) => {
-          animate(
-            child,
-            { opacity: [0, 1], y: [-3, 0] },
-            { duration: 0.16, delay: 0.02 + i * 0.015, ease: [0.22, 1, 0.36, 1] },
-          );
-        });
-      }
     });
 
     const stopAutoUpdate = autoUpdate(props.anchor, panelRef, () => {
@@ -187,15 +191,17 @@ export function Menu(props: MenuProps) {
       />
       <div
         ref={(el) => (panelRef = el)}
-        data-glint
-        class={`vy-menu fixed z-(--z-contextual-menus) max-w-[320px] min-w-[226px] overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-[5px] will-change-[transform,opacity] ${props.class ?? ''}`}
+        class={`song-menu fixed z-(--z-contextual-menus) will-change-[transform,opacity] ${props.class ?? ''}`}
         style={position()}
         role="menu"
         aria-label={props.label}
+        onWheel={(e) => e.stopPropagation()}
       >
-        <MenuCloseContext.Provider value={requestClose}>
-          {props.children}
-        </MenuCloseContext.Provider>
+        <div data-glass-list>
+          <MenuCloseContext.Provider value={requestClose}>
+            {props.children}
+          </MenuCloseContext.Provider>
+        </div>
       </div>
     </Portal>
   );
@@ -220,7 +226,6 @@ export function MenuItem(props: MenuItemProps) {
   return (
     <button
       type="button"
-      class="flex min-h-[38px] w-full items-center gap-3 rounded-[11px] px-3 py-1.5 text-start text-[14px] font-[450] tracking-[-0.01em] text-primary enabled:hover:bg-white/[0.14] enabled:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] focus-visible:bg-white/[0.14] disabled:text-tertiary data-destructive:text-destructive"
       role={props.checked === undefined ? 'menuitem' : 'menuitemradio'}
       aria-checked={props.checked === undefined ? undefined : !!props.checked}
       data-destructive={props.destructive || undefined}
@@ -235,7 +240,7 @@ export function MenuItem(props: MenuItemProps) {
           {props.checked && <Icon of={Check} size={14} />}
         </span>
       )}
-      {props.icon && <span class="inline-grid w-5 flex-none place-items-center text-secondary">{props.icon}</span>}
+      {props.icon && <span class="inline-grid w-[18px] flex-none place-items-center">{props.icon}</span>}
       <span class="min-w-0 flex-1 truncate">{props.children}</span>
       {props.trailing && <span class="flex-none text-secondary">{props.trailing}</span>}
     </button>
@@ -243,10 +248,14 @@ export function MenuItem(props: MenuItemProps) {
 }
 
 export function MenuSeparator() {
-  return <div class="mx-2 my-[5px] border-t-[0.5px] border-t-vibrant-divider" role="separator" />;
+  return <hr aria-hidden="true" />;
 }
 
 /** A non-interactive heading inside a menu. */
 export function MenuHeader(props: { children: JSX.Element }) {
-  return <div class="px-2 pt-1.5 pb-1 type-subhead-emphasized text-secondary">{props.children}</div>;
+  return (
+    <div class="px-2.5 pt-2 pb-1 text-[12px] font-semibold tracking-[-0.01em] text-white/55">
+      {props.children}
+    </div>
+  );
 }
