@@ -16,6 +16,7 @@
  */
 
 import { createEffect, createMemo, createSignal, onCleanup, Show, type JSX } from 'solid-js';
+import { Portal } from 'solid-js/web';
 import { useQuery } from '@tanstack/solid-query';
 import { api, proxiedImg } from '@/lib/api';
 import { ArtworkBackdrop } from '@/shell/ArtworkBackdrop';
@@ -205,67 +206,64 @@ export function AppleArtistBanner(props: BannerProps) {
   const displayName = () => art()?.name || name();
 
   const isMotion = () => !!(motionSource() && !still() && motionReady());
+  const planeEl = () => (typeof document !== 'undefined' ? document.getElementById('artist-plane') : null);
 
   return (
     <header
       class="artist-banner relative"
       data-apple-banner={art() ? true : undefined}
       data-motion={isMotion() ? 'true' : undefined}
+      style={{
+        height: isMotion() ? '100dvh' : 'clamp(500px, 74vh, 780px)',
+      }}
     >
-      {/* Full-bleed hero spanning behind the sidebar so motion art fills the entire top viewport. */}
-      <div
-        class="relative w-full overflow-hidden [mask-image:linear-gradient(black_65%,#000d_80%,transparent)]"
-        style={{
-          height: isMotion() ? '100dvh' : 'clamp(500px, 74vh, 780px)',
-        }}
-      >
-        <div class="absolute inset-0 hero-settle">
-          <Show when={!stillsGone() && bannerImg()}>
-            {(src) => (
-              <>
-                <Show when={!hasWide()}>
-                  <ArtworkBackdrop artworkUrl={primaryBanner()!} variant="inline" />
-                </Show>
-                <img
-                  src={src()}
-                  alt=""
-                  referrerPolicy="no-referrer"
-                  decoding="async"
-                  fetchpriority="high"
-                  class={`absolute inset-0 z-[1] size-full transition-opacity duration-500 ${
-                    hasWide() ? 'object-cover object-[center_32%]' : 'object-contain object-center'
-                  }`}
+      {/* Portal hero image & motion video into #artist-plane so it spans edge-to-edge under the sidebar */}
+      <Show when={planeEl()}>
+        {(mount) => (
+          <Portal mount={mount()}>
+            <div class="absolute inset-0 hero-settle">
+              <Show when={!stillsGone() && bannerImg()}>
+                {(src) => (
+                  <>
+                    <Show when={!hasWide()}>
+                      <ArtworkBackdrop artworkUrl={primaryBanner()!} variant="inline" />
+                    </Show>
+                    <img
+                      src={src()}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      decoding="async"
+                      fetchpriority="high"
+                      class={`absolute inset-0 z-[1] size-full transition-opacity duration-500 ${
+                        hasWide() ? 'object-cover object-[center_32%]' : 'object-contain object-center'
+                      }`}
+                    />
+                  </>
+                )}
+              </Show>
+
+              <Show when={motionSource() && !still()}>
+                <video
+                  ref={clip.setElement}
+                  poster={poster() ?? undefined}
+                  muted
+                  loop
+                  playsinline
+                  autoplay
+                  preload="auto"
+                  aria-hidden="true"
+                  class={`absolute inset-0 z-[3] size-full ${wideClip() ? 'object-cover object-[center_32%]' : 'object-contain object-center'} transition-opacity duration-[450ms] ease-out ${motionReady() ? 'opacity-100' : 'opacity-0'}`}
+                  onPlaying={() => setMotionReady(true)}
+                  onCanPlay={(e) => {
+                    if (tabVisible() && !still()) e.currentTarget.play().catch(() => undefined);
+                  }}
+                  onError={() => setMotionReady(false)}
                 />
-              </>
-            )}
-          </Show>
-
-          <Show when={motionSource() && !still()}>
-            <video
-              ref={clip.setElement}
-              poster={poster() ?? undefined}
-              muted
-              loop
-              playsinline
-              autoplay
-              preload="auto"
-              aria-hidden="true"
-              class={`absolute inset-0 z-[3] size-full ${wideClip() ? 'object-cover object-[center_32%]' : 'object-contain object-center'} transition-opacity duration-[450ms] ease-out ${motionReady() ? 'opacity-100' : 'opacity-0'}`}
-              onPlaying={() => setMotionReady(true)}
-              onCanPlay={(e) => {
-                if (tabVisible() && !still()) e.currentTarget.play().catch(() => undefined);
-              }}
-              onError={() => setMotionReady(false)}
-            />
-          </Show>
-        </div>
-
-        {/* Soft bottom gradient matching vyune-—-feel-every-frequency */}
-        <div
-          class="pointer-events-none absolute inset-0 z-[2] bg-[linear-gradient(transparent_50%,rgba(7,7,10,0.42)_80%,rgba(7,7,10,0.72)_100%)]"
-          aria-hidden="true"
-        />
-      </div>
+              </Show>
+            </div>
+          </Portal>
+        )}
+      </Show>
 
       {/* Centered artist signature logo / name + exact 3 circular action buttons */}
       <div

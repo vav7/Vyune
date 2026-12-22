@@ -945,13 +945,27 @@
   background: linear-gradient(115deg, rgba(16, 16, 23, 0.14), rgba(16, 12, 22, 0.1) 55%, rgba(12, 9, 23, 0.16));
 }
 
-/* Full-bleed artist motion hero: extend behind the desktop sidebar with subtle blur */
+/* Full-bleed artist motion hero: #artist-plane sits behind both the sidebar and page content */
+#artist-plane {
+  position: fixed;
+  inset: 0;
+  height: 100vh;
+  height: 100dvh;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+  mask-image: linear-gradient(black 85%, transparent);
+}
+#artist-plane:not(:empty)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(transparent 52%, rgba(7, 7, 10, 0.46) 82%, rgba(7, 7, 10, 0.76) 100%);
+}
 @media (min-width: 768px) {
-  .artist-banner > div:first-child {
-    margin-left: calc(-1 * var(--web-navigation-width, 260px));
-    width: calc(100% + var(--web-navigation-width, 260px));
-  }
-  body:has(.artist-banner[data-motion="true"]) [data-sidebar] {
+  body:has(.artist-banner[data-motion="true"]) [data-sidebar],
+  body:has(#artist-plane:not(:empty)) [data-sidebar] {
     background: rgba(10, 10, 14, 0.28) !important;
     backdrop-filter: blur(22px) saturate(140%) !important;
     -webkit-backdrop-filter: blur(22px) saturate(140%) !important;

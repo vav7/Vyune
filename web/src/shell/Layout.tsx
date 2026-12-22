@@ -96,6 +96,8 @@ export function Layout(props: RouteSectionProps) {
   return (
     <div class="mc-frame">
       <AppBackground />
+      {/* Full-bleed artist motion/banner plane behind the sidebar and page content */}
+      <div id="artist-plane" aria-hidden="true" />
       {/* The side panel slides in from beyond the right edge; never let it scroll the page. */}
       <div class="mc-col-sidebar">
         <Sidebar data-sidebar />
