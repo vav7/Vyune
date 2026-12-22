@@ -1,5 +1,7 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { createVirtualizer } from '@tanstack/solid-virtual';
+import { ChevronDown, ChevronUp } from 'lucide-solid';
+import { Icon } from '@/components/icons/Icon';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { PauseIcon, PlayIcon } from '@/components/icons/Transport';
 import type { Track } from '@/lib/types';
@@ -25,6 +27,8 @@ interface TrackListProps {
   onNearEnd?: () => void;
   /** Clicking a row queues the whole list from there. */
   onPlayRow?: (index: number) => void;
+  /** Optional drag-and-drop / up-down reorder handler for playlists. */
+  onReorder?: (from: number, to: number) => void;
 }
 
 /* Track lists (report §3 album rows, §14 playlist rows). */
@@ -118,6 +122,14 @@ interface RowProps {
   fallbackArtwork: string | null | undefined;
   onPlayRow: () => void;
   index?: number;
+  canReorder?: boolean;
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
+  dragging?: boolean;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+  onDragStart?: () => void;
+  onDropRow?: () => void;
 }
 
 function RowBase(props: RowProps) {
@@ -125,13 +137,32 @@ function RowBase(props: RowProps) {
   const current = () => playerStore.current?.id === track().id;
   const playing = () => playerStore.current?.id === track().id && playerStore.playing;
   const onPlay = () => (current() ? playerStore.toggle() : props.onPlayRow());
+  const [over, setOver] = createSignal(false);
 
   return (
     <div
-      class={`${row} ${rowVariant[props.variant]} cursor-pointer`}
+      class={`${row} ${rowVariant[props.variant]} cursor-pointer ${props.dragging ? 'opacity-40' : ''} ${over() ? 'before:absolute before:inset-x-2 before:-top-px before:border-t-2 before:border-t-key' : ''}`}
       data-variant={props.variant}
       data-current={current() || undefined}
       style={props.index !== undefined ? { '--i': props.index } : undefined}
+      draggable={props.canReorder || undefined}
+      onDragStart={(e) => {
+        if (!props.canReorder) return;
+        e.dataTransfer!.effectAllowed = 'move';
+        props.onDragStart?.();
+      }}
+      onDragOver={(e) => {
+        if (!props.canReorder) return;
+        e.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        if (!props.canReorder) return;
+        e.preventDefault();
+        setOver(false);
+        props.onDropRow?.();
+      }}
       onPointerEnter={() => playerStore.prefetch(track())}
       onClick={(e) => {
         if ((e.target as HTMLElement).closest('button, a, [role="menu"]')) return;
@@ -222,6 +253,36 @@ function RowBase(props: RowProps) {
         </div>
       </Show>
       <div class={`${cell} ${time[props.variant]}`}>
+        <Show when={props.canReorder}>
+          <div class="absolute end-10 hidden items-center gap-0.5 group-hover/row:flex group-has-[[data-open]]/row:flex">
+            <button
+              type="button"
+              disabled={!props.canMoveUp}
+              aria-label={`Move ${track().title} up`}
+              title="Move up"
+              class="grid size-6 place-items-center rounded-full text-secondary hover:text-primary hover:bg-white/[0.14] disabled:opacity-25 disabled:pointer-events-none"
+              onClick={(e) => {
+                e.stopPropagation();
+                props.onMoveUp?.();
+              }}
+            >
+              <Icon of={ChevronUp} size={14} />
+            </button>
+            <button
+              type="button"
+              disabled={!props.canMoveDown}
+              aria-label={`Move ${track().title} down`}
+              title="Move down"
+              class="grid size-6 place-items-center rounded-full text-secondary hover:text-primary hover:bg-white/[0.14] disabled:opacity-25 disabled:pointer-events-none"
+              onClick={(e) => {
+                e.stopPropagation();
+                props.onMoveDown?.();
+              }}
+            >
+              <Icon of={ChevronDown} size={14} />
+            </button>
+          </div>
+        </Show>
         {/* The ⋯ button (TrackMenu) takes the time's place on hover, as Apple's rows do. */}
         <span class="group-focus-within/row:invisible group-hover/row:invisible group-has-[[data-open]]/row:invisible">
           {formatDuration(track().duration)}
@@ -279,6 +340,7 @@ export function TrackList(props: TrackListProps) {
   });
 
   const items = createMemo(() => (virtual() ? virtualizer.getVirtualItems() : []));
+  const [dragFrom, setDragFrom] = createSignal<number | null>(null);
 
   createEffect(() => {
     if (!props.onNearEnd) return;
@@ -303,6 +365,18 @@ export function TrackList(props: TrackListProps) {
                 index={i()}
                 fallbackArtwork={props.fallbackArtwork}
                 onPlayRow={() => playRow(i())}
+                canReorder={!!props.onReorder}
+                canMoveUp={i() > 0}
+                canMoveDown={i() < props.tracks.length - 1}
+                dragging={dragFrom() === i()}
+                onMoveUp={() => props.onReorder?.(i(), i() - 1)}
+                onMoveDown={() => props.onReorder?.(i(), i() + 1)}
+                onDragStart={() => setDragFrom(i())}
+                onDropRow={() => {
+                  const from = dragFrom();
+                  if (from !== null && from !== i()) props.onReorder?.(from, i());
+                  setDragFrom(null);
+                }}
               />
             )}
           </For>
@@ -326,6 +400,18 @@ export function TrackList(props: TrackListProps) {
                     position={item.index + 1}
                     fallbackArtwork={props.fallbackArtwork}
                     onPlayRow={() => playRow(item.index)}
+                    canReorder={!!props.onReorder}
+                    canMoveUp={item.index > 0}
+                    canMoveDown={item.index < props.tracks.length - 1}
+                    dragging={dragFrom() === item.index}
+                    onMoveUp={() => props.onReorder?.(item.index, item.index - 1)}
+                    onMoveDown={() => props.onReorder?.(item.index, item.index + 1)}
+                    onDragStart={() => setDragFrom(item.index)}
+                    onDropRow={() => {
+                      const from = dragFrom();
+                      if (from !== null && from !== item.index) props.onReorder?.(from, item.index);
+                      setDragFrom(null);
+                    }}
                   />
                 </div>
               )}

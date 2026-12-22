@@ -1,7 +1,7 @@
 /* PlaylistPage.tsx — a playlist (report §14): header, then the artwork track
  * list. */
 
-import { createMemo, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, Show } from 'solid-js';
 import { useParams } from '@solidjs/router';
 import { useQuery } from '@tanstack/solid-query';
 import { DetailHeader } from '@/components/music/DetailHeader';
@@ -14,7 +14,6 @@ import { usePageTint } from '@/lib/usePageTint';
 import { detailFooter } from '@/pages/pageStyles';
 import { getNavHint } from '@/lib/navHint';
 import { queryClient } from '@/lib/queryClient';
-import { createEffect } from 'solid-js';
 
 /** The whole running time, as a listener reads it: "42 min, 18 sec". */
 function totalRuntime(tracks: { duration?: number }[]): string | null {
@@ -63,7 +62,44 @@ export default function PlaylistPage() {
 
   usePageTint(useArtworkColor(() => query.data?.thumb ?? hint()?.thumb), () => query.data?.thumb ?? hint()?.thumb);
 
-  const tracks = createMemo(() => query.data?.tracks || []);
+  const ORDER_KEY = () => `vyune_playlist_order_v1:${id()}`;
+  const [customOrder, setCustomOrder] = createSignal<string[] | null>(null);
+  createEffect(() => {
+    const pid = id();
+    if (!pid) {
+      setCustomOrder(null);
+      return;
+    }
+    try {
+      const saved = localStorage.getItem(`vyune_playlist_order_v1:${pid}`);
+      setCustomOrder(saved ? (JSON.parse(saved) as string[]) : null);
+    } catch {
+      setCustomOrder(null);
+    }
+  });
+
+  const tracks = createMemo(() => {
+    const raw = query.data?.tracks || [];
+    const order = customOrder();
+    if (!order || !order.length || !raw.length) return raw;
+    const byId = new Map(raw.map((t) => [t.id, t]));
+    const sorted = order.map((tid) => byId.get(tid)).filter((t): t is typeof raw[number] => !!t);
+    const seen = new Set(sorted.map((t) => t.id));
+    for (const t of raw) if (!seen.has(t.id)) sorted.push(t);
+    return sorted;
+  });
+
+  const handleReorder = (from: number, to: number) => {
+    const list = [...tracks()];
+    if (from < 0 || to < 0 || from >= list.length || to >= list.length || from === to) return;
+    const [moved] = list.splice(from, 1);
+    list.splice(to, 0, moved!);
+    const nextOrder = list.map((t) => t.id);
+    setCustomOrder(nextOrder);
+    try {
+      localStorage.setItem(ORDER_KEY(), JSON.stringify(nextOrder));
+    } catch {}
+  };
   const runtime = createMemo(() => totalRuntime(tracks()));
 
   return (
@@ -85,6 +121,7 @@ export default function PlaylistPage() {
               tracks={tracks()}
               variant="playlist"
               onPlayRow={(i) => playList(tracks(), i, { type: 'playlist', title: title() })}
+              onReorder={handleReorder}
             />
             <Show when={query.data?.subtitle}>
               <footer class={detailFooter}>
