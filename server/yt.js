@@ -2559,6 +2559,13 @@ export function pickBestMusicVideo(candidates, { cleanTitle, cleanArtist, album 
       rank += Math.round(28 * Math.exp(-(diff * diff) / (2 * 45 * 45)));
     }
 
+    // View-count authority bonus: genuine high-view official MVs outrank low-view 4K re-uploads.
+    // Album/franchise tier is still sorted strictly first, so sequels/remakes are never overridden.
+    const views = Number(v.view_count || v.views || 0);
+    if (views >= 100_000) {
+      rank += Math.min(48, Math.round(Math.log10(views / 10_000) * 14));
+    }
+
     // Studio official MVs must always outrank an "Official Video - Live from Tour" or "(Visualizer)" release
     if (isOfficialLiveVideo) rank -= 120;
     if (isOfficialVisualizer) rank -= 130;
