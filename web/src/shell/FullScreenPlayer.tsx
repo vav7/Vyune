@@ -192,8 +192,8 @@ function Transport() {
   );
 }
 
-// Browser full screen and the column toggles, in the corners: small glass chips above stage/MV layers.
-const chrome = 'fs-chip absolute z-[25]';
+// Browser full screen and the column toggles, in the corners: small glass chips above stage/MV/lyrics layers.
+const chrome = 'fs-chip absolute z-[40]';
 
 /** The artists, each name its own link where the catalogue linked one. */
 function Credits() {
@@ -232,7 +232,7 @@ function Credits() {
               </PrefetchLink>
             </Show>
             <Show when={!isLast()}>
-              <span>{total === 2 || isSecondToLast() ? ' & ' : ', '}</span>
+              <span class="whitespace-pre">{total === 2 || isSecondToLast() ? ' & ' : ', '}</span>
             </Show>
           </span>
         );
@@ -1273,12 +1273,12 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
               </Show>
             </button>
 
-            <div class={`absolute right-5 bottom-5 z-[25] flex items-center gap-2.5 ${fades} ${cinema() ? 'opacity-0 pointer-events-none' : ''}`}>
+            <div class={`absolute right-5 bottom-5 z-[40] flex items-center gap-2.5 ${fades} ${cinema() ? 'opacity-0 pointer-events-none' : ''}`}>
               <Show when={showLyrics()}>
                 <LyricsProviderButton class="fs-chip fs-chip--pill text-[13px] font-semibold text-white/95 hover:text-white" />
               </Show>
               <PlayerMenu
-                class={`${chrome.replace('absolute z-[25]', '')}`}
+                class={`${chrome.replace('absolute z-[40]', '')}`}
                 showVolume={false}
                 upNext={{ active: () => showQueue(), toggle: () => togglePanel('queue') }}
               />

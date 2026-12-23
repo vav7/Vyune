@@ -977,13 +977,19 @@
   overflow: hidden;
   z-index: 0;
   mask-image: linear-gradient(black 85%, transparent);
+  transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1), filter 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
 #artist-plane:not(:empty)::after {
   content: '';
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: linear-gradient(transparent 52%, rgba(7, 7, 10, 0.46) 82%, rgba(7, 7, 10, 0.76) 100%);
+  background: linear-gradient(transparent 44%, rgba(7, 7, 10, 0.56) 76%, rgba(7, 7, 10, 0.9) 100%);
+}
+/* Smoothly dim & softly blur the fixed artist hero when scrolling down so Top Songs & About stay razor-sharp */
+body:has(#scrollable-page[data-scrolled="true"]) #artist-plane:not(:empty) {
+  opacity: 0.26;
+  filter: blur(22px) saturate(115%);
 }
 @media (min-width: 768px) {
   body:has(.artist-banner[data-motion="true"]) [data-sidebar] {
@@ -991,10 +997,10 @@
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
     border-right-color: rgba(255, 255, 255, 0.06) !important;
-    transition: background-color 0.28s ease, backdrop-filter 0.28s ease;
+    transition: background-color 0.35s ease, backdrop-filter 0.35s ease;
   }
   body:has(.artist-banner[data-motion="true"]):has(#scrollable-page[data-scrolled="true"]) [data-sidebar] {
-    background: rgba(10, 10, 14, 0.42) !important;
+    background: rgba(10, 10, 14, 0.46) !important;
     backdrop-filter: blur(28px) saturate(160%) !important;
     -webkit-backdrop-filter: blur(28px) saturate(160%) !important;
     border-right-color: rgba(255, 255, 255, 0.12) !important;

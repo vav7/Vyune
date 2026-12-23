@@ -168,7 +168,7 @@ export default function ArtistPage() {
     if (video) page.dataset.motion = 'true';
     else delete page.dataset.motion;
     const onScroll = () => {
-      if (page.scrollTop > 120) page.dataset.scrolled = 'true';
+      if (page.scrollTop > 140) page.dataset.scrolled = 'true';
       else delete page.dataset.scrolled;
     };
     onScroll();
