@@ -521,55 +521,82 @@ export default function ArtistPage() {
 
               {(cleanDescription || (artist.links && artist.links.length > 0) || audience) && (
                 <section id="artist-about" class="artist-rise mx-(--body-gutter) mt-12 mb-16" style={{ '--i': (artist.sections || []).length + 4 }} aria-label={`About ${artist.name}`}>
-                  <div class="mx-auto max-w-[72ch]">
-                    <div class="mb-4 flex flex-wrap items-baseline justify-between gap-3">
-                      <h2 class={sectionHeading}>About {artist.name}</h2>
-                      <Show when={audience || artist.aboutMeta?.views || artist.aboutMeta?.country}>
-                        <p class="type-callout text-secondary">
-                          {[artist.listeners ? `${artist.listeners} monthly listeners` : null, artist.subscribers ? `${artist.subscribers} subscribers` : null, artist.aboutMeta?.views ? `${artist.aboutMeta!.views} views` : null, artist.aboutMeta?.country || null]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </p>
+                  <div class="mx-auto max-w-[78ch]">
+                    <div class="flex flex-col gap-6 sm:flex-row sm:items-start">
+                      <Show when={artist.thumb}>
+                        {(pfp) => (
+                          <div class="size-28 shrink-0 overflow-hidden rounded-full border border-white/15 bg-white/[0.06] shadow-[0_12px_32px_rgba(0,0,0,0.45)] sm:size-32">
+                            <img
+                              src={pfp()}
+                              alt={artist.name}
+                              referrerPolicy="no-referrer"
+                              decoding="async"
+                              class="size-full object-cover object-top"
+                            />
+                          </div>
+                        )}
                       </Show>
-                    </div>
+                      <div class="min-w-0 flex-1">
+                        <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                          <h2 class={sectionHeading}>About {artist.name}</h2>
+                          <Show when={audience || artist.aboutMeta?.views || artist.aboutMeta?.country}>
+                            <p class="type-callout text-secondary">
+                              {[artist.listeners ? `${artist.listeners} monthly listeners` : null, artist.subscribers ? `${artist.subscribers} subscribers` : null, artist.aboutMeta?.views ? `${artist.aboutMeta!.views} views` : null, artist.aboutMeta?.country || null]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </p>
+                          </Show>
+                        </div>
 
-                    <Show when={cleanDescription}>
-                      <p class="whitespace-pre-line text-[15px] leading-[1.68] text-white/88">
-                        {bioExpanded() || cleanDescription.length <= 420
-                          ? cleanDescription
-                          : `${cleanDescription.slice(0, 420).trimEnd()}…`}
-                      </p>
-                      <Show when={cleanDescription.length > 420}>
-                        <button
-                          type="button"
-                          class="mt-3 text-[13px] font-semibold text-key hover:underline"
-                          onClick={() => setBioExpanded((v) => !v)}
-                        >
-                          {bioExpanded() ? 'Show less' : 'Read more'}
-                        </button>
-                      </Show>
-                    </Show>
+                        <Show when={cleanDescription}>
+                          <p class="whitespace-pre-line text-[15px] leading-[1.68] text-white/88">
+                            {bioExpanded() || cleanDescription.length <= 420
+                              ? cleanDescription
+                              : `${cleanDescription.slice(0, 420).trimEnd()}…`}
+                          </p>
+                          <Show when={cleanDescription.length > 420}>
+                            <button
+                              type="button"
+                              class="mt-3 text-[13px] font-semibold text-key hover:underline"
+                              onClick={() => setBioExpanded((v) => !v)}
+                            >
+                              {bioExpanded() ? 'Show less' : 'Read more'}
+                            </button>
+                          </Show>
+                        </Show>
 
-                    <Show when={(artist.links || []).length > 0}>
-                      <div class="mt-6 flex flex-wrap gap-2.5">
-                        <For each={artist.links}>
-                          {(item) => {
-                            const meta = linkPlatform(item.url, item.title);
-                            return (
-                              <a
-                                href={item.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                class="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-3.5 py-2 text-[13px] font-medium text-white/90 transition-colors hover:bg-white/[0.14]"
-                              >
-                                <SocialBrandGlyph kind={meta.kind} />
-                                <span>{meta.label}</span>
-                              </a>
-                            );
-                          }}
-                        </For>
+                        <Show when={(artist.links || []).length > 0}>
+                          <div class="mt-5 flex flex-wrap gap-2">
+                            <For each={artist.links}>
+                              {(item) => {
+                                const meta = linkPlatform(item.url, item.title);
+                                let handle = '';
+                                try {
+                                  const p = new URL(item.url).pathname.match(/^\/([^/]+)/)?.[1];
+                                  if (p && ['instagram.com', 'x.com', 'twitter.com', 'tiktok.com', 'threads.net', 'facebook.com', 'youtube.com', 'soundcloud.com'].includes(meta.domain)) {
+                                    handle = '@' + p.replace(/^@/, '');
+                                  }
+                                } catch {}
+                                return (
+                                  <a
+                                    href={item.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-3.5 py-2 text-[13px] font-medium text-white/92 transition-colors hover:bg-white/[0.14]"
+                                  >
+                                    <SocialBrandGlyph kind={meta.kind} />
+                                    <span>{meta.label}</span>
+                                    <Show when={handle}>
+                                      <span class="text-white/55 text-[12px]">{handle}</span>
+                                    </Show>
+                                  </a>
+                                );
+                              }}
+                            </For>
+                          </div>
+                        </Show>
                       </div>
-                    </Show>
+                    </div>
                   </div>
                 </section>
               )}

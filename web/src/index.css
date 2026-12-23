@@ -903,7 +903,7 @@
   isolation: isolate;
 }
 
-/* ---- Exact vyuneHD Ambient artwork wash (512px overscanned pyramid blur, zero banding) ---- */
+/* ---- Dual-Mirror Inverted Aurora Frosted Glass Backdrop (zero banding, GPU-only drift) ---- */
 .ambient {
   position: absolute;
   inset: 0;
@@ -911,7 +911,7 @@
   z-index: -1;
   overflow: hidden;
   isolation: isolate;
-  transition: background-color 0.7s ease-out;
+  transition: background-color 1.4s ease-out;
 }
 .ambient-field,
 .ambient-field img,
@@ -924,25 +924,47 @@
   pointer-events: none;
 }
 .ambient-field {
-  transition: background-image 0.7s ease-out, background-color 0.7s ease-out;
+  transition: background-image 1.6s ease-out, background-color 1.6s ease-out;
+  will-change: transform;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ambient-aurora {
+    animation: aurora-drift 28s ease-in-out infinite alternate;
+    transform-origin: center center;
+  }
+  @keyframes aurora-drift {
+    0% {
+      transform: scale(1.08) translate3d(-1.5%, -1%, 0) rotate(-0.8deg);
+    }
+    50% {
+      transform: scale(1.13) translate3d(1.5%, 1.2%, 0) rotate(0.9deg);
+    }
+    100% {
+      transform: scale(1.09) translate3d(-1%, 1.6%, 0) rotate(-0.5deg);
+    }
+  }
 }
 .ambient-field img,
 .ambient-field canvas {
   opacity: 0;
-  transition: opacity 0.7s ease-out;
+  transition: opacity 0.85s ease-out;
 }
 .ambient-field img[data-ready='true'],
 .ambient-field canvas[data-ready='true'] {
-  opacity: 0.94;
+  opacity: 0.96;
 }
 .ambient::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(115deg, rgba(16, 16, 23, 0.14), rgba(16, 12, 22, 0.08) 55%, rgba(12, 9, 23, 0.12));
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(255, 255, 255, 0.055), transparent 58%),
+    linear-gradient(120deg, rgba(14, 14, 22, 0.14), rgba(14, 10, 22, 0.08) 55%, rgba(10, 8, 20, 0.14));
 }
 .ambient--fullscreen::after {
-  background: linear-gradient(115deg, rgba(16, 16, 23, 0.14), rgba(16, 12, 22, 0.1) 55%, rgba(12, 9, 23, 0.16));
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(255, 255, 255, 0.06), transparent 55%),
+    linear-gradient(120deg, rgba(14, 14, 22, 0.18), rgba(12, 10, 20, 0.12) 55%, rgba(10, 8, 20, 0.22));
 }
 
 /* Full-bleed artist motion hero: #artist-plane sits behind both the sidebar and page content */
