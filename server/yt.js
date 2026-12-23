@@ -1080,6 +1080,14 @@ async function fetchArtistAbout(yt, artistId, rawData, artistName = '') {
     }
   } catch {}
 
+  // Also harvest any social media or official website URLs written directly inside the YouTube channel bio text.
+  if (description) {
+    const bioUrls = description.match(/https?:\/\/[^\s<>()"',]+|(?:www\.)?(?:instagram\.com|x\.com|twitter\.com|tiktok\.com|facebook\.com|threads\.net|soundcloud\.com|linktr\.ee)\/[^\s<>()"',]+/gi) || [];
+    for (const raw of bioUrls) {
+      addLink('', raw);
+    }
+  }
+
   // Merge verified Wikidata social handles alongside any InnerTube links (VyuneHD pattern)
   const wiki = await wikiPromise;
   const ytSocials = extractSocialMap(rawLinkUrls);

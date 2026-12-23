@@ -602,6 +602,8 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
   });
   onCleanup(() => {
     if (holoRaf) cancelAnimationFrame(holoRaf);
+    posterAnim?.cancel();
+    window.clearTimeout(posterAnimTimer);
   });
 
   const toggleBrowserFullScreen = () => {
@@ -617,15 +619,57 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
     }
   };
 
+  let posterAnim: Animation | null = null;
+  let posterAnimTimer = 0;
+
+  const animateLyricsPosterToCinema = (expanding: boolean) => {
+    const el = posterRef;
+    if (!el?.isConnected || reducedMotion()) return;
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    window.clearTimeout(posterAnimTimer);
+    posterAnim?.cancel();
+    posterAnim = null;
+    const vw = Math.max(1, window.innerWidth);
+    const vh = Math.max(1, window.innerHeight);
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    const dx = vw / 2 - cx;
+    const dy = vh / 2 - cy;
+    const scale = Math.max(vw / r.width, vh / r.height);
+    const fullTransform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${scale.toFixed(4)})`;
+    const restTransform = 'translate3d(0px, 0px, 0px) scale(1)';
+    posterAnim = el.animate(
+      expanding
+        ? [
+            { transform: restTransform, borderRadius: '12px', opacity: 1 },
+            { transform: fullTransform, borderRadius: '0px', opacity: 0.96 },
+          ]
+        : [
+            { transform: fullTransform, borderRadius: '0px', opacity: 0.92 },
+            { transform: restTransform, borderRadius: '12px', opacity: 1 },
+          ],
+      { duration: 420, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'none' },
+    );
+    posterAnimTimer = window.setTimeout(() => {
+      posterAnim?.cancel();
+      posterAnim = null;
+    }, 450);
+  };
+
   const enterCinema = () => {
     resetTilt();
-    // In Full Lyrics mode the MV is already playing fullscreen behind the frosted veil —
-    // fading the veil & lyrics reveals it instantaneously with zero canvas flash or glitch.
+    if (showLyricsState() && artModeStore.mode === 'mv' && mvReady()) {
+      animateLyricsPosterToCinema(true);
+    }
     artModeStore.setCinema(true);
   };
 
   const exitCinema = () => {
     artModeStore.setCinema(false);
+    if (showLyricsState() && artModeStore.mode === 'mv' && mvReady()) {
+      requestAnimationFrame(() => animateLyricsPosterToCinema(false));
+    }
   };
 
   /* Pull the handle to put the sheet away. It follows the pointer one to one
