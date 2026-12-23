@@ -4,23 +4,20 @@ import { artworkForPaint } from '@/lib/artwork';
 import { useArtworkColor } from '@/lib/artworkColor';
 
 /**
- * Dual-Mirror Inverted Aurora Frosted Glass Backdrop:
- *   - Bakes a single 512×512 CPU canvas per artwork (cached in a 20-entry LRU)
- *     so there are ZERO live CSS blur filters and ZERO frame drops during playback.
- *   - Composites two opposing stretched halves:
- *       • Left → Center: normal pyramid-blurred artwork.
- *       • Right → Center: 180°-inverted (mirrored) artwork with an analogous/split
- *         hue shift so single-color covers (e.g. all-red or pure-white) bloom into
- *         multi-tonal aurora depth instead of turning flat one-color.
- *   - Adds a 3rd counter-shifted soft diagonal ribbon to rescue pure-white / pure-black art.
- *   - Finishes with an overscanned blur pass + subtle ±1.5-LSB micro-dither to eliminate
- *     8-bit color banding completely.
+ * True-to-Artwork Dual-Mirror Frosted Glass Backdrop:
+ *   - 100% faithful to the cover's actual colors (ZERO hue-rotate, ZERO wrong tints!).
+ *   - Bakes a single 512×512 CPU canvas per artwork (20-entry LRU cache, zero live blur filters).
+ *   - Left → Center: normal pyramid-blurred artwork stretched smoothly toward center.
+ *   - Right → Center: horizontally mirrored pyramid-blurred artwork stretched smoothly toward center.
+ *   - Uses luminance-only balance so pure-white covers stay soft tinted mist and pure-black covers
+ *     stay deep velvety dark without losing the artwork's true color palette.
+ *   - Finishes with an overscanned blur pass + subtle ±1.5-LSB micro-dither (zero 8-bit banding).
  */
 
 const WASH_SIZE = 512;
 const PYRAMID = [128, 32, 16, 32, 128] as const;
 const CACHE_MAX = 20;
-const FADE_MS = 850;
+const FADE_MS = 750;
 
 const washCache = new Map<string, string>();
 const washInflight = new Map<string, Promise<string | null>>();
@@ -54,62 +51,21 @@ function candidateUrls(rawUrl: string): string[] {
   return [...new Set(list.filter(Boolean))];
 }
 
-function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
-  r /= 255;
-  g /= 255;
-  b /= 255;
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  const l = (max + min) / 2;
-  if (max === min) return [0, 0, l];
-  const d = max - min;
-  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-  let h = 0;
-  if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
-  else if (max === g) h = ((b - r) / d + 2) / 6;
-  else h = ((r - g) / d + 4) / 6;
-  return [h * 360, s, l];
-}
-
-function analyzeArtwork(canvas: HTMLCanvasElement) {
-  const sample = document.createElement('canvas');
-  sample.width = sample.height = 16;
-  const sctx = sample.getContext('2d', { willReadFrequently: true });
-  if (!sctx) return { hue: 260, sat: 0.4, lum: 0.35, mono: false, bright: false, dark: false };
-  sctx.drawImage(canvas, 0, 0, 16, 16);
-  const data = sctx.getImageData(0, 0, 16, 16).data;
-  let sinSum = 0;
-  let cosSum = 0;
-  let satSum = 0;
-  let lumSum = 0;
-  let count = 0;
-  for (let i = 0; i < data.length; i += 4) {
-    const [h, s, l] = rgbToHsl(data[i]!, data[i + 1]!, data[i + 2]!);
-    const rad = (h * Math.PI) / 180;
-    const w = 0.15 + s;
-    sinSum += Math.sin(rad) * w;
-    cosSum += Math.cos(rad) * w;
-    satSum += s;
-    lumSum += l;
-    count++;
+function sampleLuminance(canvas: HTMLCanvasElement): number {
+  const s = document.createElement('canvas');
+  s.width = s.height = 16;
+  const ctx = s.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return 0.35;
+  ctx.drawImage(canvas, 0, 0, 16, 16);
+  const d = ctx.getImageData(0, 0, 16, 16).data;
+  let sum = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    sum += (0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!) / 255;
   }
-  const n = Math.max(1, count);
-  const meanSat = satSum / n;
-  const meanLum = lumSum / n;
-  const rLen = Math.hypot(sinSum, cosSum) / Math.max(0.001, count * (0.15 + meanSat));
-  const meanHue = ((Math.atan2(sinSum, cosSum) * 180) / Math.PI + 360) % 360;
-  return {
-    hue: meanHue,
-    sat: meanSat,
-    lum: meanLum,
-    // High circular concentration OR very low saturation => single-color / monochrome cover
-    mono: rLen > 0.72 || meanSat < 0.18,
-    bright: meanLum > 0.72,
-    dark: meanLum < 0.17,
-  };
+  return sum / (d.length / 4);
 }
 
-function bakeAuroraWash(rawUrl: string): Promise<string | null> {
+function bakeTrueColorWash(rawUrl: string): Promise<string | null> {
   const hit = getCached(rawUrl);
   if (hit) return Promise.resolve(hit);
   const existing = washInflight.get(rawUrl);
@@ -136,7 +92,6 @@ function bakeAuroraWash(rawUrl: string): Promise<string | null> {
         const w = nw * scale;
         const h = nh * scale;
 
-        // 1. Base cover draw & multi-resolution pyramid blur (silky smooth, zero blocky edges)
         const buffer = document.createElement('canvas');
         buffer.width = buffer.height = WASH_SIZE;
         const bctx = buffer.getContext('2d');
@@ -144,7 +99,9 @@ function bakeAuroraWash(rawUrl: string): Promise<string | null> {
         bctx.imageSmoothingQuality = 'high';
         bctx.drawImage(image, (WASH_SIZE - w) / 2, (WASH_SIZE - h) / 2, w, h);
 
-        const stats = analyzeArtwork(buffer);
+        const lum = sampleLuminance(buffer);
+        // Luminance-only balance preserves exact hues while keeping white/black art gorgeous
+        const brightness = lum > 0.74 ? 0.56 : lum > 0.55 ? 0.76 : lum < 0.16 ? 1.38 : 0.96;
 
         for (const edge of PYRAMID) {
           const temp = document.createElement('canvas');
@@ -164,102 +121,82 @@ function bakeAuroraWash(rawUrl: string): Promise<string | null> {
         blctx.imageSmoothingQuality = 'high';
         blctx.drawImage(buffer, 0, 0, WASH_SIZE, WASH_SIZE);
 
-        // 2. Smart aurora color harmony shifts so single-color/red/white covers stay multi-tonal
-        const shiftRight = stats.mono ? 42 : 22;
-        const shiftCenter = stats.mono ? -36 : -18;
-        const baseSat = stats.mono ? 215 : 185;
-        const baseBright = stats.bright ? 0.62 : stats.dark ? 1.42 : 1.05;
-
         const out = document.createElement('canvas');
         out.width = out.height = WASH_SIZE;
         const ctx = out.getContext('2d');
         if (!ctx) return resolve(null);
         ctx.imageSmoothingQuality = 'high';
 
-        // Deep rich aurora base so translucent white covers never vanish and dark covers stay velvety
-        const baseHue = (stats.hue + 210) % 360;
-        const baseGrad = ctx.createLinearGradient(0, 0, WASH_SIZE, WASH_SIZE);
-        baseGrad.addColorStop(0, `hsl(${stats.hue.toFixed(0)}, ${Math.round(Math.max(38, stats.sat * 85))}%, ${stats.bright ? 26 : 16}%)`);
-        baseGrad.addColorStop(0.55, `hsl(${((stats.hue + shiftRight) % 360).toFixed(0)}, ${Math.round(Math.max(42, stats.sat * 78))}%, 14%)`);
-        baseGrad.addColorStop(1, `hsl(${baseHue.toFixed(0)}, 40%, 10%)`);
-        ctx.fillStyle = baseGrad;
-        ctx.fillRect(0, 0, WASH_SIZE, WASH_SIZE);
+        // Base: full overscanned true-color blurred cover (100% color-matched, zero seams)
+        if ('filter' in ctx) {
+          ctx.filter = `blur(26px) saturate(155%) brightness(${brightness.toFixed(2)})`;
+        }
+        ctx.drawImage(blurred, -80, -80, WASH_SIZE + 160, WASH_SIZE + 160);
+        ctx.filter = 'none';
 
-        // Helper to paint a stretched blurred half with a soft edge-to-center alpha fade
         const maskCanvas = document.createElement('canvas');
         maskCanvas.width = maskCanvas.height = WASH_SIZE;
         const mctx = maskCanvas.getContext('2d');
         if (!mctx) return resolve(null);
 
-        // 3a. LEFT → CENTER: normal image stretched outward from left edge toward center
+        // Left → Center: stretched normal artwork (rich true colors)
         mctx.globalCompositeOperation = 'source-over';
         mctx.clearRect(0, 0, WASH_SIZE, WASH_SIZE);
         if ('filter' in mctx) {
-          mctx.filter = `blur(24px) saturate(${baseSat}%) brightness(${baseBright.toFixed(2)})`;
+          mctx.filter = `blur(24px) saturate(165%) brightness(${(brightness * 1.02).toFixed(2)})`;
         }
-        mctx.drawImage(blurred, -64, -64, WASH_SIZE * 0.92, WASH_SIZE + 128);
+        mctx.drawImage(blurred, -56, -56, WASH_SIZE * 0.9, WASH_SIZE + 112);
         mctx.filter = 'none';
         mctx.globalCompositeOperation = 'destination-in';
-        const leftMask = mctx.createLinearGradient(0, 0, WASH_SIZE * 0.86, 0);
-        leftMask.addColorStop(0, 'rgba(0,0,0,0.96)');
-        leftMask.addColorStop(0.48, 'rgba(0,0,0,0.72)');
+        const leftMask = mctx.createLinearGradient(0, 0, WASH_SIZE * 0.85, 0);
+        leftMask.addColorStop(0, 'rgba(0,0,0,0.88)');
+        leftMask.addColorStop(0.5, 'rgba(0,0,0,0.52)');
         leftMask.addColorStop(1, 'rgba(0,0,0,0)');
         mctx.fillStyle = leftMask;
         mctx.fillRect(0, 0, WASH_SIZE, WASH_SIZE);
         ctx.drawImage(maskCanvas, 0, 0);
 
-        // 3b. RIGHT → CENTER: 180° inverted/mirrored image with hue-harmonized aurora shift
+        // Right → Center: horizontally mirrored true-color artwork (exact same hues, balanced symmetry)
         mctx.globalCompositeOperation = 'source-over';
         mctx.clearRect(0, 0, WASH_SIZE, WASH_SIZE);
         mctx.save();
         if ('filter' in mctx) {
-          mctx.filter = `blur(28px) hue-rotate(${shiftRight}deg) saturate(${Math.min(240, baseSat + 15)}%) brightness(${(baseBright * 1.06).toFixed(2)})`;
+          mctx.filter = `blur(24px) saturate(160%) brightness(${(brightness * 0.92).toFixed(2)})`;
         }
-        mctx.translate(WASH_SIZE + 64, WASH_SIZE + 64);
-        mctx.scale(-1, -1);
-        mctx.drawImage(blurred, 0, 0, WASH_SIZE * 0.92, WASH_SIZE + 128);
+        mctx.translate(WASH_SIZE + 56, -56);
+        mctx.scale(-1, 1);
+        mctx.drawImage(blurred, 0, 0, WASH_SIZE * 0.9, WASH_SIZE + 112);
         mctx.restore();
         mctx.filter = 'none';
         mctx.globalCompositeOperation = 'destination-in';
-        const rightMask = mctx.createLinearGradient(WASH_SIZE, 0, WASH_SIZE * 0.14, 0);
-        rightMask.addColorStop(0, 'rgba(0,0,0,0.94)');
-        rightMask.addColorStop(0.5, 'rgba(0,0,0,0.68)');
+        const rightMask = mctx.createLinearGradient(WASH_SIZE, 0, WASH_SIZE * 0.15, 0);
+        rightMask.addColorStop(0, 'rgba(0,0,0,0.84)');
+        rightMask.addColorStop(0.5, 'rgba(0,0,0,0.48)');
         rightMask.addColorStop(1, 'rgba(0,0,0,0)');
         mctx.fillStyle = rightMask;
         mctx.fillRect(0, 0, WASH_SIZE, WASH_SIZE);
         ctx.drawImage(maskCanvas, 0, 0);
 
-        // 3c. Diagonal aurora center bloom (breaks up single-color / all-red / pure-white art)
-        ctx.save();
-        ctx.globalCompositeOperation = 'screen';
-        const bloomHueA = (stats.hue + shiftCenter + 360) % 360;
-        const bloomHueB = (stats.hue + shiftRight * 1.4 + 360) % 360;
-        const bloomA = ctx.createRadialGradient(WASH_SIZE * 0.34, WASH_SIZE * 0.24, 10, WASH_SIZE * 0.34, WASH_SIZE * 0.24, WASH_SIZE * 0.62);
-        bloomA.addColorStop(0, `hsla(${bloomHueA.toFixed(0)}, ${stats.mono ? 88 : 74}%, ${stats.bright ? 66 : 58}%, ${stats.mono ? 0.34 : 0.24})`);
-        bloomA.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = bloomA;
+        // Soft top-highlight & bottom-depth vignette in pure neutral light/shadow (no hue distortion)
+        const depthGrad = ctx.createRadialGradient(WASH_SIZE * 0.5, WASH_SIZE * 0.3, 12, WASH_SIZE * 0.5, WASH_SIZE * 0.5, WASH_SIZE * 0.72);
+        depthGrad.addColorStop(0, 'rgba(255,255,255,0.06)');
+        depthGrad.addColorStop(0.58, 'rgba(0,0,0,0)');
+        depthGrad.addColorStop(1, 'rgba(0,0,0,0.28)');
+        ctx.fillStyle = depthGrad;
         ctx.fillRect(0, 0, WASH_SIZE, WASH_SIZE);
 
-        const bloomB = ctx.createRadialGradient(WASH_SIZE * 0.72, WASH_SIZE * 0.78, 10, WASH_SIZE * 0.72, WASH_SIZE * 0.78, WASH_SIZE * 0.6);
-        bloomB.addColorStop(0, `hsla(${bloomHueB.toFixed(0)}, ${stats.mono ? 84 : 70}%, ${stats.bright ? 64 : 52}%, ${stats.mono ? 0.32 : 0.22})`);
-        bloomB.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = bloomB;
-        ctx.fillRect(0, 0, WASH_SIZE, WASH_SIZE);
-        ctx.restore();
-
-        // 4. Final overscanned smooth pass so edges never show hard transitions
+        // Final smooth overscanned pass + ±1.5-LSB micro-dither (eliminates 8-bit banding completely)
         const finalCanvas = document.createElement('canvas');
         finalCanvas.width = finalCanvas.height = WASH_SIZE;
         const fctx = finalCanvas.getContext('2d', { willReadFrequently: true });
         if (!fctx) return resolve(null);
         fctx.imageSmoothingQuality = 'high';
         if ('filter' in fctx) {
-          fctx.filter = 'blur(30px) saturate(112%) contrast(104%)';
+          fctx.filter = 'blur(26px) saturate(110%) contrast(103%)';
         }
-        fctx.drawImage(out, -96, -96, WASH_SIZE + 192, WASH_SIZE + 192);
+        fctx.drawImage(out, -84, -84, WASH_SIZE + 168, WASH_SIZE + 168);
         fctx.filter = 'none';
 
-        // 5. Micro ±1.5-LSB dither eliminates 8-bit gradient banding completely
         const imgData = fctx.getImageData(0, 0, WASH_SIZE, WASH_SIZE);
         const px = imgData.data;
         let seed = 0x9e3779b9;
@@ -301,11 +238,11 @@ export function ArtworkBackdrop(props: {
     const p = palette();
     const [a, b, c] = p?.palette || [];
     return {
-      'background-color': p?.background || '#16111c',
+      'background-color': p?.background || '#141218',
       'background-image':
-        `radial-gradient(ellipse at 16% 86%, ${a || '#4d224e'}, transparent 72%), ` +
-        `radial-gradient(ellipse at 82% 18%, ${b || '#1f4d6e'}, transparent 68%), ` +
-        `linear-gradient(135deg, ${c || '#1e1326'}, #0d0b14)`,
+        `radial-gradient(ellipse at 20% 80%, ${a || '#26212e'}, transparent 72%), ` +
+        `radial-gradient(ellipse at 80% 20%, ${b || '#22202b'}, transparent 70%), ` +
+        `linear-gradient(135deg, ${c || '#19161f'}, #0c0b10)`,
     };
   });
 
@@ -363,7 +300,7 @@ export function ArtworkBackdrop(props: {
           commit(cached);
           return;
         }
-        const baked = await bakeAuroraWash(url);
+        const baked = await bakeTrueColorWash(url);
         if (baked) {
           commit(baked);
           return;
@@ -383,7 +320,7 @@ export function ArtworkBackdrop(props: {
   return (
     <div
       class={`ambient${isFullscreen() ? ' ambient--fullscreen' : ''}`}
-      style={{ 'background-color': palette()?.background || '#16111c' }}
+      style={{ 'background-color': palette()?.background || '#141218' }}
       aria-hidden="true"
     >
       <div class={`ambient-field${isFullscreen() ? ' ambient-aurora' : ''}`} style={bgStyle()}>

@@ -600,7 +600,12 @@ async function fillMissingDurations(tracks) {
   }
 }
 
+const artistPageCache = new Map();
+const ARTIST_CACHE_TTL_MS = 15 * 60_000;
+
 export async function getArtistPage(artistId) {
+  const cached = artistPageCache.get(artistId);
+  if (cached && Date.now() < cached.expiresAt) return cached.value;
   // RAW renderer walk on purpose: youtubei.js' runtime class generator throws on
   // YouTube's newest node types; hand-mapping keeps artist pages crash-proof.
   try {
@@ -902,7 +907,7 @@ export async function getArtistPage(artistId) {
       page.discography = discoSeed.filter((c) => (seen.has(c.id) ? false : seen.add(c.id)));
     }
 
-    const about = await aboutPromise.catch(() => null);
+    const about = await withTimeout(aboutPromise, 2200, null).catch(() => null);
     if (about) {
       if (about.description && (!page.description || about.description.length > page.description.length)) {
         page.description = about.description;
@@ -911,7 +916,7 @@ export async function getArtistPage(artistId) {
       if (about.meta) page.aboutMeta = about.meta;
     }
     if ((!page.description || page.description.length < 140) && page.name && page.name !== 'Artist') {
-      const wikiBio = await wikipediaBio(page.name);
+      const wikiBio = await withTimeout(wikipediaBio(page.name), 1800, null).catch(() => null);
       if (wikiBio && (!page.description || wikiBio.length > page.description.length)) {
         page.description = wikiBio;
       }
@@ -921,6 +926,8 @@ export async function getArtistPage(artistId) {
     try {
       page.radioId = null;
     } catch {}
+    if (artistPageCache.size > 80) artistPageCache.delete(artistPageCache.keys().next().value);
+    artistPageCache.set(artistId, { value: page, expiresAt: Date.now() + ARTIST_CACHE_TTL_MS });
     return page;
   } catch (err) {
     console.error('[yt] artist page failed:', err.message);
@@ -2632,11 +2639,7 @@ export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
   };
 
   let queryKey = buildCacheKey(album, targetDuration);
-  const mvCached = mvResolveCache.get(queryKey);
-  if (mvCached && Date.now() < mvCached.expiresAt) {
-    return mvCached.value;
-  }
-
+  // Stale 6-hour MV cache removed per request so algorithm updates take effect immediately.
   try {
     const yt = await getYT();
 
@@ -2692,10 +2695,6 @@ export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
       if (!artistIds.length && nextMeta.nextArtistIds.length) artistIds = nextMeta.nextArtistIds;
       if (!targetDuration && nextMeta.nextDuration > 0) targetDuration = nextMeta.nextDuration;
       queryKey = buildCacheKey(album, targetDuration);
-      const enrichedHit = mvResolveCache.get(queryKey);
-      if (enrichedHit && Date.now() < enrichedHit.expiresAt) {
-        return enrichedHit.value;
-      }
     }
 
     const titleWordsForAlb = tokens(cleanTitle).filter((w) => w.length > 1);
@@ -2719,42 +2718,10 @@ export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
     ]);
     const counterpartId = resolvedNext?.counterpartId || null;
 
-    if (counterpartId) {
-      const cpInfo = await yt.getBasicInfo(counterpartId).catch(() => null);
-      const cpTitle = cpInfo?.basic_info?.title || '';
-      const cpChannel = cpInfo?.basic_info?.author || cpInfo?.basic_info?.channel?.name || '';
-      const cpChannelId = cpInfo?.basic_info?.channel_id || cpInfo?.basic_info?.channel?.id || '';
-      const cpDesc = cpInfo?.basic_info?.short_description || '';
-      const cpDur = Number(cpInfo?.basic_info?.duration || 0);
-      const cpLooksLyric = /\b(?:lyric(?:al)?\s*-?\s*video|lyrics\s*-?\s*video|with\s*lyrics)\b/i.test(`${cpTitle} ${cpDesc.slice(0, 240)}`) && !/\blyric/i.test(cleanTitle);
-      const cpAlbumInfo = extractAlbumIdentity(album, tokens(cleanTitle).filter((w) => w.length > 1));
-      const cpAlbumScore = albumMatchScore(`${cpTitle} ${cpDesc.slice(0, 400)}`, cpAlbumInfo);
-      const cpVerified = !cpLooksLyric && (!cpAlbumInfo.hasDistinctAlbum || cpAlbumScore > 0)
-        ? pickBestMusicVideo(
-            [
-              {
-                id: counterpartId,
-                title: cpTitle,
-                channel: cpChannel,
-                channelId: cpChannelId,
-                description: cpDesc.slice(0, 400),
-                duration: cpDur,
-                _ytMusicOmv: true,
-              },
-            ],
-            { cleanTitle, cleanArtist, album, artistIds, targetDuration },
-          )
-        : null;
-      if (cpVerified) {
-        const result = {
-          videoId: counterpartId,
-          title: cpTitle,
-          thumbnail: `https://i.ytimg.com/vi/${counterpartId}/hqdefault.jpg`,
-        };
-        mvResolveCache.set(queryKey, { value: result, expiresAt: Date.now() + 6 * 3600_000 });
-        return result;
-      }
-    }
+    const counterpartCandidate =
+      counterpartId && (!songVideoId || counterpartId !== songVideoId)
+        ? [{ id: counterpartId, _ytMusicOmv: true }]
+        : [];
 
     const deduped = new Map();
     for (const v of ytmVideos || []) {
@@ -2808,7 +2775,12 @@ export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
 
     // Double-check top 5 candidates (+ up to 2 translated official-channel hits) via getBasicInfo in parallel,
     // re-verifying actual title/channel/duration through pickBestMusicVideo and ranking by authority + quality + views.
-    const topCandidates = [...(ranked || []).filter((c) => c?.id).slice(0, 5), ...translatedFallback];
+    const seenCandIds = new Set();
+    const topCandidates = [
+      ...counterpartCandidate,
+      ...(ranked || []).filter((c) => c?.id).slice(0, 8),
+      ...translatedFallback,
+    ].filter((c) => c?.id && (seenCandIds.has(c.id) ? false : seenCandIds.add(c.id)));
     const verifiedInfos = await Promise.all(
       topCandidates.map(async (cand, idx) => {
         if (songVideoId && cand.id === songVideoId && cand._ytMusicOmv !== true) return null;
@@ -2843,6 +2815,7 @@ export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
               description: realDesc.slice(0, 400),
               artists: cand.artists || [],
               duration: realDuration,
+              view_count: viewCount,
               author: { id: realChannelId, name: realChannel, is_verified_artist: isOac },
               _ytMusicOmv: cand._ytMusicOmv === true,
             },
@@ -2871,10 +2844,15 @@ export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
             : auth === 'indian_label' || auth === 'global_label' || auth === 'artist'
               ? 22
               : 0;
-        const qualityBonus = /\b(8k|4320p)\b/i.test(realTitle)
-          ? 35
-          : /\b(4k|2160p|uhd|remastered)\b/i.test(realTitle)
-            ? 25
+        // Only reward 4K/8K tags when the upload has meaningful view authority so low-view re-uploads
+        // cannot beat the real official VEVO/label music video.
+        const qualityBonus =
+          viewCount >= 500_000 || !viewCount
+            ? /\b(8k|4320p)\b/i.test(realTitle)
+              ? 35
+              : /\b(4k|2160p|uhd|remastered)\b/i.test(realTitle)
+                ? 25
+                : 0
             : 0;
         const livePenalty = /\b(?:live|tour)\b/i.test(realTitle) && !/\b(?:live|tour)\b/i.test(cleanTitle) ? -80 : 0;
         const videoTagBonus = /\bofficial\s*(music\s*)?video\b|\bofficial\s*mv\b/i.test(realTitle)
@@ -2889,7 +2867,7 @@ export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
         const classicRemasterBonus =
           !canonAlbumInfo.hasDistinctAlbum && /\bbollywood\s*classics\b/i.test(realChannel) && viewCount >= 100_000 ? 45 : 0;
         const engagementScore =
-          Math.round(Math.log10(Math.max(10, viewCount)) * 20) +
+          Math.round(Math.log10(Math.max(10, viewCount)) * 28) +
           Math.round(Math.log10(Math.max(10, likeCount)) * 8) +
           Math.round(Math.log10(Math.max(10, commentCount)) * 6);
         const score =
@@ -2918,15 +2896,12 @@ export async function resolveMusicVideo(title, artist, songVideoId, opts = {}) {
       .filter(Boolean)
       .sort((a, b) => (b.albTier - a.albTier) || (b.score - a.score))[0];
     if (best?.result) {
-      mvResolveCache.set(queryKey, { value: best.result, expiresAt: Date.now() + 6 * 3600_000 });
       return best.result;
     }
   } catch (err) {
     console.warn('[yt] resolveMusicVideo error:', err?.message || err);
   }
 
-  // Short negative TTL (5 min) so transient failures don't lock out MVs
-  mvResolveCache.set(queryKey, { value: null, expiresAt: Date.now() + 5 * 60_000 });
   return null;
 }
 

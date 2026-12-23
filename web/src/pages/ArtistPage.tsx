@@ -521,7 +521,7 @@ export default function ArtistPage() {
 
               {(cleanDescription || (artist.links && artist.links.length > 0) || audience) && (
                 <section id="artist-about" class="artist-rise mx-(--body-gutter) mt-12 mb-16" style={{ '--i': (artist.sections || []).length + 4 }} aria-label={`About ${artist.name}`}>
-                  <div class="mx-auto max-w-[78ch]">
+                  <div class="max-w-[82ch] text-left">
                     <div class="flex flex-col gap-6 sm:flex-row sm:items-start">
                       <Show when={artist.thumb}>
                         {(pfp) => (
@@ -565,9 +565,9 @@ export default function ArtistPage() {
                           </Show>
                         </Show>
 
-                        <Show when={(artist.links || []).length > 0}>
+                        <Show when={(artist.links || []).filter((item) => !['spotify', 'apple'].includes(linkPlatform(item.url, item.title).kind)).length > 0}>
                           <div class="mt-5 flex flex-wrap gap-2">
-                            <For each={artist.links}>
+                            <For each={(artist.links || []).filter((item) => !['spotify', 'apple'].includes(linkPlatform(item.url, item.title).kind))}>
                               {(item) => {
                                 const meta = linkPlatform(item.url, item.title);
                                 let handle = '';

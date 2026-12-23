@@ -278,12 +278,6 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
   const [mvBarScale, setMvBarScale] = createSignal(1);
   const [cinemaLyrics, setCinemaLyrics] = createSignal(true);
   const [stageRect, setStageRect] = createSignal<{ top: number; left: number; width: number; height: number } | null>(null);
-  const [lyricsMorph, setLyricsMorph] = createSignal<'expanding' | 'collapsing' | null>(null);
-  const [morphFrom, setMorphFrom] = createSignal<{ transform: string; radius: string } | null>(null);
-  const [morphTo, setMorphTo] = createSignal<{ transform: string; radius: string } | null>(null);
-  let morphElRef: HTMLDivElement | undefined;
-  let morphAnim: Animation | null = null;
-  let morphTimer = 0;
 
   const rectToFlipTransform = (r: { top: number; left: number; width: number; height: number }) => {
     const vw = Math.max(1, window.innerWidth);
@@ -295,9 +289,6 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
       radius: `${Math.round(12 / Math.max(0.2, Math.min(sx, sy)))}px`,
     };
   };
-  const FULL_FLIP = { transform: 'translate3d(0px, 0px, 0px) scale(1, 1)', radius: '0px' };
-  const MORPH_MS = 460;
-  const MORPH_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
   let close!: HTMLButtonElement;
   let rootRef!: HTMLDivElement;
@@ -611,35 +602,7 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
   });
   onCleanup(() => {
     if (holoRaf) cancelAnimationFrame(holoRaf);
-    morphAnim?.cancel();
-    window.clearTimeout(morphTimer);
   });
-
-  const runLyricsFlip = (kind: 'expanding' | 'collapsing', from: { transform: string; radius: string }, to: { transform: string; radius: string }) => {
-    window.clearTimeout(morphTimer);
-    morphAnim?.cancel();
-    morphAnim = null;
-    setMorphFrom(from);
-    setMorphTo(to);
-    setLyricsMorph(kind);
-    requestAnimationFrame(() => {
-      const el = morphElRef;
-      if (el?.isConnected) {
-        morphAnim = el.animate(
-          [
-            { transform: from.transform, borderRadius: from.radius },
-            { transform: to.transform, borderRadius: to.radius },
-          ],
-          { duration: MORPH_MS, easing: MORPH_EASE, fill: 'both' },
-        );
-      }
-    });
-    morphTimer = window.setTimeout(() => {
-      morphAnim?.cancel();
-      morphAnim = null;
-      setLyricsMorph(null);
-    }, MORPH_MS + 30);
-  };
 
   const toggleBrowserFullScreen = () => {
     if (document.fullscreenElement) {
@@ -656,29 +619,12 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
 
   const enterCinema = () => {
     resetTilt();
-    if (showLyricsState() && artModeStore.mode === 'mv' && mvReady() && posterRef?.isConnected && !reducedMotion()) {
-      const r = posterRef.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) {
-        const from = rectToFlipTransform(r);
-        artModeStore.setCinema(true);
-        runLyricsFlip('expanding', from, FULL_FLIP);
-        return;
-      }
-    }
+    // In Full Lyrics mode the MV is already playing fullscreen behind the frosted veil —
+    // fading the veil & lyrics reveals it instantaneously with zero canvas flash or glitch.
     artModeStore.setCinema(true);
   };
 
   const exitCinema = () => {
-    if (showLyricsState() && artModeStore.mode === 'mv' && mvReady() && !reducedMotion()) {
-      const dest = stageRect() ?? (posterRef?.isConnected ? posterRef.getBoundingClientRect() : null);
-      if (dest && dest.width > 0 && dest.height > 0) {
-        artModeStore.setCinema(false);
-        const fresh = posterRef?.isConnected ? posterRef.getBoundingClientRect() : dest;
-        const target = fresh.width > 0 && fresh.height > 0 ? fresh : dest;
-        runLyricsFlip('collapsing', FULL_FLIP, rectToFlipTransform(target));
-        return;
-      }
-    }
     artModeStore.setCinema(false);
   };
 
@@ -880,8 +826,8 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
             {/* Official MV Player layer (GPU FLIP) */}
             <Show when={artModeStore.mode === 'mv' && settled() && !playerStore.loading}>
               <div
-                class={`fixed top-0 left-0 w-screen h-dvh origin-top-left overflow-hidden bg-transparent transition-[transform,opacity,border-radius] duration-[460ms] ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[transform,opacity] [contain:layout_paint] ${
-                  cinema() && lyricsMorph() !== 'expanding'
+                class={`fixed top-0 left-0 w-screen h-dvh origin-top-left overflow-hidden bg-transparent transition-[transform,opacity,border-radius] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[transform,opacity] [contain:layout_paint] ${
+                  cinema()
                     ? 'z-20 cursor-pointer shadow-none'
                     : showLyrics() && isMvActive()
                       ? 'z-0 opacity-100 pointer-events-none shadow-none'
@@ -951,21 +897,6 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
                   </button>
                 )}
               </Show>
-            </Show>
-
-            {/* Lyrics-mode mini MV ↔ Cinema pure GPU WAAPI FLIP morph layer */}
-            <Show when={lyricsMorph() && morphFrom() && morphTo() && isMvActive()}>
-              <div
-                ref={morphElRef}
-                class="pointer-events-none fixed top-0 left-0 z-20 h-dvh w-screen origin-top-left overflow-hidden bg-black/20 shadow-[0_28px_70px_rgba(0,0,0,0.55)] will-change-[transform,border-radius] [contain:layout_paint]"
-                style={{
-                  transform: morphFrom()!.transform,
-                  'border-radius': morphFrom()!.radius,
-                }}
-                aria-hidden="true"
-              >
-                <MvMirrorCanvas video={motionVideo()} barScale={mvBarScale()} />
-              </div>
             </Show>
 
             <Show when={cinema()}>
@@ -1071,8 +1002,8 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
 
             {/* Master stage layout: stays mounted during Cinema so the persistent MV layer squishes back cleanly without remounting */}
             <div
-              class={`fs-lyrics relative z-10 grid h-full w-full items-center py-12 max-md:px-6 max-md:pb-18 gap-x-[clamp(36px,4.5vw,84px)] px-[clamp(32px,5vw,92px)] transition-opacity duration-300 ${
-                cinema() ? 'opacity-0 pointer-events-none' : 'opacity-100'
+              class={`fs-lyrics relative z-10 grid h-full w-full items-center py-12 max-md:px-6 max-md:pb-18 gap-x-[clamp(36px,4.5vw,84px)] px-[clamp(32px,5vw,92px)] transition-[opacity,transform] duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[opacity,transform] ${
+                cinema() ? 'opacity-0 scale-[0.97] pointer-events-none' : 'opacity-100 scale-100'
               } ${
                 showLyrics()
                   ? 'max-md:grid-cols-[minmax(0,1fr)] max-md:grid-rows-[minmax(0,1fr)_auto] max-md:items-stretch max-md:gap-y-4'
@@ -1137,11 +1068,7 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
 
                     {/* Layer 3: Crisp 16:9 Live MV Mirror in Lyrics Mode (reuses background MV frame-for-frame, crops black bars) */}
                     <Show when={showLyrics() && isMvActive() && !cinema()}>
-                      <div
-                        class={`absolute inset-0 z-10 size-full overflow-hidden rounded-[12px] bg-transparent ${
-                          lyricsMorph() ? 'opacity-0' : 'opacity-100'
-                        }`}
-                      >
+                      <div class="absolute inset-0 z-10 size-full overflow-hidden rounded-[12px] bg-transparent opacity-100 transition-opacity duration-[260ms] ease-out">
                         <MvMirrorCanvas video={motionVideo()} barScale={mvBarScale()} />
                         <button
                           type="button"

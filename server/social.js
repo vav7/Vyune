@@ -91,14 +91,6 @@ export async function wikiSocial(name) {
       const clean = raw && profileUrl(host, raw);
       if (clean) links[label] = clean;
     }
-    const spotifyId = firstClaim('P1902');
-    if (spotifyId && /^[\w]+$/.test(spotifyId)) {
-      links.Spotify = `https://open.spotify.com/artist/${spotifyId}`;
-    }
-    const appleId = firstClaim('P2850');
-    if (appleId && /^\d+$/.test(appleId)) {
-      links['Apple Music'] = `https://music.apple.com/artist/${appleId}`;
-    }
     const website = firstClaim('P856');
     if (website && /^https?:\/\//i.test(website)) {
       links['Official Website'] = website.replace(/^http:\/\//i, 'https://');

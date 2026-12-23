@@ -580,15 +580,14 @@ export default function SearchPage() {
   };
 
   const pageTintArt = createMemo(() => {
-    const firstRow = rows()[0];
-    if (firstRow) {
-      return firstRow.kind === 'browse' ? firstRow.item.thumb ?? null : firstRow.track.thumb ?? null;
+    // Only tint from the active playing track or a completed submitted search — never flash on live typing.
+    if (hasResults()) {
+      const firstRow = rows()[0];
+      if (firstRow) {
+        return firstRow.kind === 'browse' ? firstRow.item.thumb ?? null : firstRow.track.thumb ?? null;
+      }
     }
-    const firstTa = typeaheadRows()[0];
-    if (firstTa) {
-      return firstTa.kind === 'browse' ? firstTa.item.thumb ?? null : firstTa.track.thumb ?? null;
-    }
-    return searchHistory.entries().find((e) => e.thumb)?.thumb ?? playerStore.current?.thumb ?? null;
+    return playerStore.current?.thumb ?? null;
   });
   usePageTint(useArtworkColor(pageTintArt), pageTintArt);
 
