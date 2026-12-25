@@ -17,10 +17,10 @@
   --r-lg: 10px;  /* popovers, chips, playlist rows */
   --r-xl: 5px;   /* outer panes: sidebar, sheet, main page — crisp rectangles with tiny curve */
 
-  /* ---- Surfaces (neutral dark — zero blue cast) ---- */
-  --surface-1: #0a0a0b;
-  --surface-2: #121214;
-  --surface-3: #1a1a1c;
+  /* ---- Surfaces (pure neutral dark — zero blue cast) ---- */
+  --surface-1: #0a0a0a;
+  --surface-2: #121212;
+  --surface-3: #1a1a1a;
   --hairline: rgb(255 255 255 / 0.08);
   --fill-1: rgb(255 255 255 / 0.06);
   --fill-2: rgb(255 255 255 / 0.10);
@@ -157,6 +157,7 @@ html[data-dock-hover='sidebar'] .sidebar-glass {
 }
 .track-row {
   border-radius: var(--radius-track-row, 8px);
+  contain: layout style;
 }
 .rounded-artwork-lg {
   border-radius: var(--radius-artwork-large, 8px) !important;
@@ -226,23 +227,49 @@ html[data-dock-hover='sidebar'] .sidebar-glass {
 }
 .vy-btn--primary:focus-visible { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), var(--focus-ring); }
 
+.vy-btn--glass:not(.absolute):not(.fixed):not(.sticky) {
+  position: relative;
+}
 .vy-btn--glass {
-  --btn-bg: var(--vy-glass-thin);
-  backdrop-filter: blur(20px) saturate(var(--vy-glass-sat));
-  -webkit-backdrop-filter: blur(20px) saturate(var(--vy-glass-sat));
+  isolation: isolate;
+  --btn-bg: transparent;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.025) 44%, rgba(0, 0, 0, 0.10) 100%),
+    rgba(20, 20, 20, 0.24);
+  backdrop-filter: blur(22px) saturate(1.9) brightness(0.96);
+  -webkit-backdrop-filter: blur(22px) saturate(1.9) brightness(0.96);
   box-shadow:
-    inset 0 1px 0 var(--vy-glass-toplight),
-    inset 0 0 0 0.5px rgb(255 255 255 / 0.14),
-    0 8px 22px -8px rgb(0 0 0 / 0.6);
+    0 10px 26px -6px rgba(0, 0, 0, 0.44),
+    0 3px 10px -2px rgba(0, 0, 0, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.16),
+    inset 0 0 14px rgba(255, 255, 255, 0.045);
   transition: scale 0.35s var(--spring-soft), background-color 0.2s ease, box-shadow 0.2s ease;
+}
+.vy-btn--glass::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 0.75px;
+  pointer-events: none;
+  background: var(--lg-rim);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
 }
 .vy-btn--glass:enabled:hover {
   scale: 1.06;
-  background: var(--glass-body-hover);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.04) 44%, rgba(0, 0, 0, 0.08) 100%),
+    rgba(28, 28, 28, 0.28);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.34),
-    inset 0 0 0 0.5px rgba(255, 255, 255, 0.24),
-    0 10px 26px -8px rgba(0, 0, 0, 0.65);
+    0 12px 30px -6px rgba(0, 0, 0, 0.52),
+    0 4px 12px -2px rgba(0, 0, 0, 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.44),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.20),
+    inset 0 0 16px rgba(255, 255, 255, 0.06);
 }
 
 .vy-btn--tint { --btn-bg: rgba(var(--keyColor-rgb), 0.16); --btn-fg: var(--keyColor-rollover); }
@@ -373,9 +400,9 @@ html[data-dock-hover='sidebar'] .sidebar-glass {
   white-space: nowrap;
   pointer-events: none;
   translate: -50% 0;
-  background: rgba(16, 16, 18, 0.84);
-  backdrop-filter: blur(20px) saturate(1.7);
-  -webkit-backdrop-filter: blur(20px) saturate(1.7);
+  background: rgba(16, 16, 16, 0.84);
+  backdrop-filter: blur(20px) saturate(1.15);
+  -webkit-backdrop-filter: blur(20px) saturate(1.15);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.12),
     0 14px 36px -8px rgba(0, 0, 0, 0.75);

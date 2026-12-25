@@ -105,7 +105,7 @@ export function Layout(props: RouteSectionProps) {
           type="button"
           aria-label={sidebarHidden() ? 'Show sidebar' : 'Hide sidebar'}
           title={sidebarHidden() ? 'Show sidebar' : 'Hide sidebar'}
-          class="absolute top-4 left-4 z-[65] grid size-9 place-items-center rounded-full border border-white/20 bg-black/40 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_10px_24px_rgba(0,0,0,0.5)] [backdrop-filter:blur(24px)_saturate(1.8)] transition-[background-color,transform,left] duration-300 ease-out hover:bg-black/60 hover:text-white active:scale-90 max-sm:hidden data-[shown=true]:left-[calc(var(--web-navigation-width)+4px)]"
+          class="glass-pill absolute top-4 left-4 z-[65] grid size-9 place-items-center rounded-full text-white transition-[transform,left,opacity] duration-300 ease-out hover:text-white active:scale-90 max-sm:hidden data-[shown=true]:left-[calc(var(--web-navigation-width)+4px)]"
           data-shown={!sidebarHidden()}
           onClick={() => uiStore.toggleSidebar()}
         >

@@ -14,6 +14,7 @@ import { createEffect, createMemo, createSignal, on, onCleanup, onMount } from '
 import '@uimaxbai/am-lyrics/am-lyrics.js';
 import { GoogleService } from '@/vendor/am-lyrics/GoogleService';
 import { LyricClock } from '@/lib/clock';
+import { subscribePlaybackFrame } from '@/lib/playbackLoop';
 import { linesToTtml } from '@/lib/amttml';
 import type { LyricsLine } from '@/lib/types';
 import { audio, playerStore } from '@/store/player';
@@ -217,8 +218,7 @@ const CHROME = `
     transition:
       opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1),
       transform 0.5s cubic-bezier(0.22, 1, 0.36, 1),
-      scale 0.5s cubic-bezier(0.22, 1, 0.36, 1),
-      filter 0.42s ease !important;
+      scale 0.5s cubic-bezier(0.22, 1, 0.36, 1) !important;
   }
   .lyrics-line.active {
     opacity: 1 !important;
@@ -326,8 +326,7 @@ const CHROME = `
     transition:
       opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1),
       transform 0.5s cubic-bezier(0.22, 1, 0.36, 1),
-      scale 0.5s cubic-bezier(0.22, 1, 0.36, 1),
-      filter 0.42s ease !important;
+      scale 0.5s cubic-bezier(0.22, 1, 0.36, 1) !important;
   }
   :host([data-shaping]) .lyrics-syllable,
   :host([data-shaping]) .lyrics-syllable span.char,
@@ -376,8 +375,6 @@ export function AmLyricsView(props: {
 }) {
   let host!: HTMLDivElement;
   let el: AmElement | null = null;
-  let frame = 0;
-  let still = 0;
   let lastMs = Number.NaN;
   let discontinuity = 0;
   let currentTrackId: string | null = null;
@@ -470,28 +467,23 @@ export function AmLyricsView(props: {
     el.showTranslation = !props.full && props.translation;
   };
 
-  const tick = () => {
-    frame = 0;
+  const syncFrame = (nowMs: number, audioTime: number) => {
     if (!el) return;
-    const now = performance.now();
     const effectiveLead = 140 + (lyricsStore.syncOffsetMs || 0);
-    const audioMs = Math.max(0, Math.trunc(audio.currentTime * 1000) + effectiveLead);
-    const ms = clock.frame(now, audioMs, now, discontinuity);
-    if (ms !== lastMs) el.currentTime = ms;
-    // Sleep when paused and nothing is changing; any transport event wakes it.
-    still = audio.paused && ms === lastMs ? still + 1 : 0;
-    lastMs = ms;
-    if (still < 4) frame = requestAnimationFrame(tick);
+    const audioMs = Math.max(0, Math.trunc(audioTime * 1000) + effectiveLead);
+    const ms = clock.frame(nowMs, audioMs, nowMs, discontinuity);
+    if (ms !== lastMs) {
+      el.currentTime = ms;
+      lastMs = ms;
+    }
   };
   const wake = () => {
-    still = 0;
-    if (!frame) {
-      clock.restart();
-      frame = requestAnimationFrame(tick);
-    }
+    clock.restart();
+    syncFrame(performance.now(), audio.currentTime || 0);
   };
   const onJump = () => {
     discontinuity++;
+    lastMs = Number.NaN;
     wake();
   };
 
@@ -567,15 +559,21 @@ export function AmLyricsView(props: {
 
   onMount(() => {
     mount();
-    const events = ['play', 'playing', 'pause', 'waiting', 'ratechange', 'timeupdate'] as const;
-    for (const name of events) audio.addEventListener(name, wake);
+    const unsubFrame = subscribePlaybackFrame((nowMs, audioTime) => {
+      syncFrame(nowMs, audioTime);
+    });
+    const onPauseOrWait = () => {
+      clock.hold(Math.max(0, Math.trunc((audio.currentTime || 0) * 1000) + 140 + (lyricsStore.syncOffsetMs || 0)), performance.now());
+      wake();
+    };
+    audio.addEventListener('pause', onPauseOrWait);
     audio.addEventListener('seeking', onJump);
     audio.addEventListener('seeked', onJump);
     onCleanup(() => {
-      for (const name of events) audio.removeEventListener(name, wake);
+      unsubFrame();
+      audio.removeEventListener('pause', onPauseOrWait);
       audio.removeEventListener('seeking', onJump);
       audio.removeEventListener('seeked', onJump);
-      if (frame) cancelAnimationFrame(frame);
       resizeObserver?.disconnect();
       resizeObserver = null;
       el?.remove();

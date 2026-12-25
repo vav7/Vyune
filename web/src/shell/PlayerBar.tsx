@@ -1,4 +1,4 @@
-import { GripVertical } from 'lucide-solid';
+import { GripVertical, Maximize2 } from 'lucide-solid';
 import { Icon } from '@/components/icons/Icon';
 import { useLocation } from '@solidjs/router';
 import { SongTitle } from '@/components/music/SongTitle';
@@ -12,28 +12,22 @@ import {
   RepeatIcon,
   RepeatOneIcon,
   ShuffleIcon,
+  UpNextIcon,
   VolumeIcon,
 } from '@/components/icons/Transport';
 import { PlayPause } from '@/components/icons/PlayPause';
+import { LogoMark } from '@/components/LogoMark';
 import { openPlayerWithMorph } from '@/lib/posterMorph';
-import { FavoriteButton } from '@/components/music/FavoriteButton';
 import { cleanArtistDisplay } from '@/lib/artistCredits';
 import { thumbCandidates, playerStore } from '@/store/player';
 import { sizedArtwork } from '@/lib/artwork';
 import type { Track } from '@/lib/types';
 import { uiStore } from '@/store/ui';
 import { startDockDrag } from './dock';
-import { Lcd } from './Lcd';
-import { PlayerMenu } from './PlayerMenu';
 import { useScrubber as useScrubberLocal } from './useScrubber';
 
-const control = 'grid place-items-center rounded-[8px] transition-all duration-200 ease-out hover:scale-110 active:scale-90 disabled:opacity-40';
-// Shuffle and repeat: sleek dark liquid glass toggle with blooming disc.
-const toggleBtn = `${control} vy-toggle size-8 text-secondary hover:text-primary aria-pressed:text-key`;
-const transport = `${control} size-9 text-primary hover:bg-white/[0.10] rounded-full`;
-const action = 'grid h-7 w-6 place-items-center rounded-[6px] text-secondary hover:text-primary hover:bg-white/[0.12] aria-pressed:text-key transition-all duration-150 active:scale-90';
-// The actions the volume level slides in over: they fade out while it's open.
-const fading = `${action} transition-opacity group-data-volume-open/actions:pointer-events-none group-data-volume-open/actions:opacity-0`;
+const glyph = 'amp-glyph';
+const fadingGlyph = 'amp-glyph amp-fade';
 
 /**
  * Apple's volume control: the speaker mutes, and hovering it slides the level
@@ -54,7 +48,7 @@ function VolumeControl(props: { open: boolean; onOpen: () => void }) {
         value={level()}
         aria-label="Volume"
         tabIndex={props.open ? 0 : -1}
-        class={`absolute top-1/2 right-[32px] -mt-2 block h-4 w-28 cursor-pointer appearance-none bg-transparent transition-all duration-200 z-20 ${
+        class={`absolute top-1/2 right-[40px] -mt-2 block h-4 w-28 cursor-pointer appearance-none bg-transparent transition-[transform,opacity] duration-200 z-20 ${
           props.open
             ? 'pointer-events-auto translate-x-0 opacity-100'
             : 'pointer-events-none translate-x-2 opacity-0'
@@ -67,14 +61,14 @@ function VolumeControl(props: { open: boolean; onOpen: () => void }) {
         onInput={(e) => playerStore.setVolume(Number(e.currentTarget.value))}
       />
       <button
-        class={action}
+        class={glyph}
         aria-label={muted() ? 'Unmute' : 'Mute'}
         aria-pressed={muted()}
         onClick={() => playerStore.toggleMute()}
         onPointerEnter={props.onOpen}
         onFocus={props.onOpen}
       >
-        <VolumeIcon level={level()} size={20} />
+        <VolumeIcon level={level()} size={21} />
       </button>
     </div>
   );
@@ -101,85 +95,153 @@ export function PlayerBar() {
           ref={body}
           data-dock-body
           data-glint
-          class="glass-pill group/pill pointer-events-auto relative grid h-(--player-pill-height) w-[min(668px,100%)] grid-cols-[184px_minmax(180px,427px)_minmax(57px,auto)] items-center rounded-pill px-4"
+          data-has-track={playerStore.current ? 'true' : undefined}
+          class="glass-pill amp-player pointer-events-auto"
           role="region"
           aria-label="Player"
         >
+          <span class="amp-sheen" aria-hidden="true" />
           <span
             role="separator"
             aria-label="Drag into the sidebar to dock the player"
             title="Drag into the sidebar to dock the player"
-            class="absolute top-1/2 left-0.5 grid h-9 w-3.5 -translate-y-1/2 cursor-grab touch-none place-items-center text-white/25 transition-colors hover:text-white/70 active:cursor-grabbing"
+            class="amp-grip"
             onPointerDown={(event) => startDockDrag(event, body, (over) => over && uiStore.setPlayerDock('sidebar'))}
           >
             <Icon of={GripVertical} size={14} />
           </span>
-          <div class="flex items-center justify-between pr-2">
-            <button class={toggleBtn} aria-label="Shuffle" aria-pressed={playerStore.shuffle} onClick={() => playerStore.toggleShuffle()}>
-              <ShuffleIcon size={28} />
+
+          <div class="amp-cluster amp-cluster--lead">
+            <button class={glyph} aria-label="Shuffle" aria-pressed={playerStore.shuffle} onClick={() => playerStore.toggleShuffle()}>
+              <ShuffleIcon size={22} />
             </button>
-            <div class="flex items-center gap-1.5">
-              <button class={transport} disabled={!playerStore.current} aria-label="Previous" onClick={() => playerStore.prev(false)}>
-                <BackwardIcon size={26} />
-              </button>
-              <button
-                class={transport}
-                disabled={!playerStore.current}
-                aria-label={playerStore.playing || playerStore.loading ? 'Pause' : 'Play'}
-                onClick={() => playerStore.toggle()}
-              >
-                <PlayPause playing={playerStore.playing || playerStore.loading} size={28} />
-              </button>
-              <button
-                class={transport}
-                disabled={!playerStore.current || !(playerStore.index + 1 < playerStore.queue.length || playerStore.repeat !== 0 || playerStore.index >= 0)}
-                aria-label="Next"
-                onClick={() => playerStore.next(false)}
-              >
-                <ForwardIcon size={26} />
-              </button>
-            </div>
+            <button class={glyph} disabled={!playerStore.current} aria-label="Previous" onClick={() => playerStore.prev(false)}>
+              <BackwardIcon size={26} />
+            </button>
             <button
-              class={toggleBtn}
+              class="amp-glyph amp-play"
+              disabled={!playerStore.current}
+              aria-label={playerStore.playing || playerStore.loading ? 'Pause' : 'Play'}
+              onClick={() => playerStore.toggle()}
+            >
+              <PlayPause playing={playerStore.playing || playerStore.loading} size={28} />
+            </button>
+            <button
+              class={glyph}
+              disabled={!playerStore.current || !(playerStore.index + 1 < playerStore.queue.length || playerStore.repeat !== 0 || playerStore.index >= 0)}
+              aria-label="Next"
+              onClick={() => playerStore.next(false)}
+            >
+              <ForwardIcon size={26} />
+            </button>
+            <button
+              class={glyph}
               aria-label={playerStore.repeat === 2 ? 'Repeat one' : playerStore.repeat === 1 ? 'Repeat all' : 'Repeat'}
               aria-pressed={playerStore.repeat !== 0}
               onClick={() => playerStore.cycleRepeat()}
             >
-              <Show when={playerStore.repeat === 2} fallback={<RepeatIcon size={28} />}>
-                <RepeatOneIcon size={28} class="vy-repeat-one" />
+              <Show when={playerStore.repeat === 2} fallback={<RepeatIcon size={22} />}>
+                <RepeatOneIcon size={22} class="vy-repeat-one" />
               </Show>
             </button>
           </div>
 
-          <div class="h-full min-w-0 px-4">
-            <Lcd />
-          </div>
+          <Show
+            when={playerStore.current}
+            keyed
+            fallback={
+              <button
+                type="button"
+                class="amp-mark amp-mark--idle"
+                aria-label="VYUNE"
+              >
+                <LogoMark size={28} />
+              </button>
+            }
+          >
+            {(current) => {
+              const art = () => {
+                const raw = thumbCandidates(current)[0] ?? null;
+                return raw ? sizedArtwork(raw, 96) : null;
+              };
+              const artistLine = () =>
+                (current.artists || []).map(cleanArtistDisplay).filter(Boolean).join(', ') ||
+                cleanArtistDisplay(current.channel || '');
+              return (
+                <button
+                  type="button"
+                  class="amp-mark amp-mark--active"
+                  aria-label={`Now playing ${current.title}. Open player`}
+                  onClick={(event) => openPlayerWithMorph(event.currentTarget)}
+                >
+                  <span class="amp-mark-art">
+                    <Show when={art()}>
+                      {(src) => <img src={src()} alt="" referrerPolicy="no-referrer" decoding="async" />}
+                    </Show>
+                    <span class="amp-mark-expand" aria-hidden="true">
+                      <Icon of={Maximize2} size={14} />
+                    </span>
+                  </span>
+                  <span class="amp-mark-copy">
+                    <span class="amp-mark-title">{current.title}</span>
+                    <Show when={artistLine()}>
+                      <span class="amp-mark-sub">{artistLine()}</span>
+                    </Show>
+                  </span>
+                </button>
+              );
+            }}
+          </Show>
 
           <div
-            class="group/actions relative flex items-center justify-end gap-[9px]"
+            class="amp-cluster amp-cluster--trail"
             data-volume-open={volumeOpen() || undefined}
             onPointerLeave={() => setVolumeOpen(false)}
             onBlur={(e) => {
               if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setVolumeOpen(false);
             }}
           >
-            <FavoriteButton track={playerStore.current} class={fading} />
             <button
-              class={fading}
+              class={fadingGlyph}
               aria-label="Lyrics"
               aria-pressed={uiStore.sidePanel === 'lyrics'}
               onClick={() => uiStore.toggleSidePanel('lyrics')}
             >
-              <Show when={uiStore.sidePanel === 'lyrics'} fallback={<LyricsIcon size={18} />}>
-                <LyricsActiveIcon size={18} class="vy-lyrics-active" />
+              <Show when={uiStore.sidePanel === 'lyrics'} fallback={<LyricsIcon size={19} />}>
+                <LyricsActiveIcon size={19} />
               </Show>
             </button>
-            <PlayerMenu class={fading} />
+            <button
+              class={fadingGlyph}
+              aria-label="Up next"
+              aria-pressed={uiStore.sidePanel === 'up-next'}
+              onClick={() => uiStore.toggleSidePanel('up-next')}
+            >
+              <UpNextIcon size={20} />
+            </button>
             <VolumeControl open={volumeOpen()} onOpen={() => setVolumeOpen(true)} />
           </div>
+
+          <Show when={playerStore.current}>
+            <PillScrub />
+          </Show>
         </div>
       </footer>
     </Show>
+  );
+}
+
+/** Progress scrub bar cleanly below the track readout, with inline elapsed & remaining timers. */
+function PillScrub() {
+  const { setBarRef, setFillRef, setElapsedRef, setRemainingRef, dragging, handlers } = useScrubberLocal();
+  return (
+    <div ref={setBarRef} class="amp-scrub" data-dragging={dragging() || undefined} {...handlers}>
+      <span ref={setElapsedRef} class="amp-time amp-time--start">0:00</span>
+      <div class="amp-scrub-line" aria-hidden="true">
+        <div ref={setFillRef} class="amp-scrub-fill" style={{ transform: 'scaleX(0)' }} />
+      </div>
+      <span ref={setRemainingRef} class="amp-time amp-time--end">-0:00</span>
+    </div>
   );
 }
 
@@ -250,11 +312,11 @@ function LcdArtwork(props: { track: Track; ref?: (el: HTMLSpanElement) => void }
 }
 
 function MiniProgress() {
-  const { setBarRef, dragging, handlers } = useScrubberLocal();
+  const { setBarRef, setFillRef, dragging, handlers } = useScrubberLocal();
   return (
-    <div class="absolute inset-x-0 bottom-0 h-3 cursor-pointer touch-none" data-dragging={dragging() || undefined} {...handlers}>
+    <div ref={setBarRef} class="absolute inset-x-0 bottom-0 h-3 cursor-pointer touch-none" data-dragging={dragging() || undefined} {...handlers}>
       <div class="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden bg-quaternary">
-        <div ref={setBarRef} class="size-full origin-left scale-x-(--progress) bg-primary [--progress:0]" />
+        <div ref={setFillRef} class="size-full origin-left bg-primary will-change-transform" style={{ transform: 'scaleX(0)' }} />
       </div>
     </div>
   );

@@ -102,7 +102,7 @@ function Segmented(props: { value: string; onChange: (v: (typeof FILTERS)[number
           <button
             role="tab"
             aria-selected={props.value === f}
-            class={`rounded-full px-3.5 py-1.5 type-callout-emphasized transition-all duration-200 active:scale-95 ${
+            class={`rounded-full px-3.5 py-1.5 type-callout-emphasized transition-[transform,background-color,color] duration-150 active:scale-[0.94] ${
               props.value === f ? 'bg-white text-black font-bold shadow-[0_2px_10px_rgba(0,0,0,0.3)]' : 'text-secondary hover:text-primary hover:bg-white/[0.08]'
             }`}
             onClick={() => props.onChange(f)}
@@ -232,7 +232,7 @@ export default function ArtistPage() {
           .join(' · ');
 
         const smallButton =
-          'grid size-9 place-items-center rounded-full text-white transition-all duration-200 hover:scale-108 active:scale-92 shadow-[0_4px_16px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.35)]';
+          'grid size-9 place-items-center rounded-full text-white transition-[transform,opacity,background-color,filter] duration-200 hover:scale-[1.06] active:scale-[0.94] shadow-[0_4px_16px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.35)]';
 
         const videoToTrack = (v: ArtistVideoItem): Track => ({
           id: v.id,
@@ -315,6 +315,8 @@ export default function ArtistPage() {
                 <AppleArtistBanner
                   name={artist.name}
                   thumb={artist.thumb}
+                  channelBanner={artist.channelBanner}
+                  avatar={artist.avatar}
                   subtitle={audience || null}
                   onMotionVideo={setMotionVideo}
                   onPalette={onArtistPalette}
@@ -322,7 +324,7 @@ export default function ArtistPage() {
                     <>
                       <button
                         type="button"
-                        class="grid size-10 place-items-center rounded-full border border-white/25 bg-[linear-gradient(145deg,rgba(255,255,255,0.19),rgba(255,255,255,0.07))] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.15),0_3px_10px_rgba(0,0,0,0.15)] transition-all duration-150 hover:bg-white/20 active:scale-95"
+                        class="grid size-10 place-items-center rounded-full border border-white/25 bg-[linear-gradient(145deg,rgba(255,255,255,0.19),rgba(255,255,255,0.07))] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.15),0_3px_10px_rgba(0,0,0,0.15)] transition-[transform,background-color] duration-150 hover:bg-white/20 active:scale-[0.94]"
                         aria-label={`About ${artist.name}`}
                         title={`About ${artist.name}`}
                         onClick={() => document.getElementById('artist-about')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
@@ -331,7 +333,7 @@ export default function ArtistPage() {
                       </button>
                       <button
                         type="button"
-                        class="grid size-12 place-items-center rounded-full bg-white text-[#161616] shadow-[0_6px_22px_rgba(0,0,0,0.35)] transition-all duration-150 hover:scale-105 active:scale-95"
+                        class="grid size-12 place-items-center rounded-full bg-white text-[#161616] shadow-[0_6px_22px_rgba(0,0,0,0.35)] transition-[transform,opacity] duration-150 hover:scale-105 active:scale-[0.94]"
                         aria-label={`Play ${artist.name}`}
                         title={`Play ${artist.name}`}
                         onClick={() => playList(artist.topSongs, 0)}
@@ -340,7 +342,7 @@ export default function ArtistPage() {
                       </button>
                       <button
                         type="button"
-                        class={`grid size-10 place-items-center rounded-full border border-white/25 bg-[linear-gradient(145deg,rgba(255,255,255,0.19),rgba(255,255,255,0.07))] shadow-[inset_0_1px_0_rgba(255,255,255,0.15),0_3px_10px_rgba(0,0,0,0.15)] transition-all duration-150 hover:bg-white/20 active:scale-95 ${
+                        class={`grid size-10 place-items-center rounded-full border border-white/25 bg-[linear-gradient(145deg,rgba(255,255,255,0.19),rgba(255,255,255,0.07))] shadow-[inset_0_1px_0_rgba(255,255,255,0.15),0_3px_10px_rgba(0,0,0,0.15)] transition-[transform,background-color,color] duration-150 hover:bg-white/20 active:scale-[0.94] ${
                           favArtist() ? 'text-[#FF375F]' : 'text-white'
                         }`}
                         aria-label={favArtist() ? `Unfavorite ${artist.name}` : `Favorite ${artist.name}`}
@@ -433,8 +435,9 @@ export default function ArtistPage() {
                 </section>
               </Show>
 
-              {(artist.sections || []).map((section, sectionIndex) =>
-                section.items?.length ? (
+              {(artist.sections || [])
+                .filter((section) => section.items?.length && !/featured\s+on|appears\s+on|playlist/i.test(section.title || ''))
+                .map((section, sectionIndex) => (
                   <section class="artist-rise pt-9" style={{ '--i': sectionIndex + 1 }} aria-label={section.title}>
                     <div class="mx-(--body-gutter) mb-4 flex min-h-[26px] items-center">
                       <h2 class={sectionHeading}>{section.title}</h2>
@@ -449,8 +452,7 @@ export default function ArtistPage() {
                       </For>
                     </ShelfScroller>
                   </section>
-                ) : null,
-              )}
+                ))}
 
               {years().length > 0 && (
                 <section class="artist-rise pt-9" style={{ '--i': (artist.sections || []).length + 1 }} aria-label="Discography">
@@ -519,11 +521,30 @@ export default function ArtistPage() {
                 </section>
               )}
 
+              {(artist.sections || [])
+                .filter((section) => section.items?.length && /featured\s+on|appears\s+on|playlist/i.test(section.title || ''))
+                .map((section, sectionIndex) => (
+                  <section class="artist-rise pt-9" style={{ '--i': (artist.sections || []).length + 3 + sectionIndex }} aria-label={section.title}>
+                    <div class="mx-(--body-gutter) mb-4 flex min-h-[26px] items-center">
+                      <h2 class={sectionHeading}>{section.title}</h2>
+                    </div>
+                    <ShelfScroller kind="square">
+                      <For each={section.items}>
+                        {(item) => (
+                          <li>
+                            <SquareLockup item={cardItem(item)} hideMenu />
+                          </li>
+                        )}
+                      </For>
+                    </ShelfScroller>
+                  </section>
+                ))}
+
               {(cleanDescription || (artist.links && artist.links.length > 0) || audience) && (
                 <section id="artist-about" class="artist-rise mx-(--body-gutter) mt-12 mb-16" style={{ '--i': (artist.sections || []).length + 4 }} aria-label={`About ${artist.name}`}>
                   <div class="max-w-[82ch] text-left">
                     <div class="flex flex-col gap-6 sm:flex-row sm:items-start">
-                      <Show when={artist.thumb}>
+                      <Show when={artist.avatar || artist.thumb}>
                         {(pfp) => (
                           <div class="size-28 shrink-0 overflow-hidden rounded-full border border-white/15 bg-white/[0.06] shadow-[0_12px_32px_rgba(0,0,0,0.45)] sm:size-32">
                             <img
@@ -565,36 +586,48 @@ export default function ArtistPage() {
                           </Show>
                         </Show>
 
-                        <Show when={(artist.links || []).filter((item) => !['spotify', 'apple'].includes(linkPlatform(item.url, item.title).kind)).length > 0}>
-                          <div class="mt-5 flex flex-wrap gap-2">
-                            <For each={(artist.links || []).filter((item) => !['spotify', 'apple'].includes(linkPlatform(item.url, item.title).kind))}>
-                              {(item) => {
-                                const meta = linkPlatform(item.url, item.title);
-                                let handle = '';
-                                try {
-                                  const p = new URL(item.url).pathname.match(/^\/([^/]+)/)?.[1];
-                                  if (p && ['instagram.com', 'x.com', 'twitter.com', 'tiktok.com', 'threads.net', 'facebook.com', 'youtube.com', 'soundcloud.com'].includes(meta.domain)) {
-                                    handle = '@' + p.replace(/^@/, '');
-                                  }
-                                } catch {}
-                                return (
-                                  <a
-                                    href={item.url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    class="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-3.5 py-2 text-[13px] font-medium text-white/92 transition-colors hover:bg-white/[0.14]"
-                                  >
-                                    <SocialBrandGlyph kind={meta.kind} />
-                                    <span>{meta.label}</span>
-                                    <Show when={handle}>
-                                      <span class="text-white/55 text-[12px]">{handle}</span>
-                                    </Show>
-                                  </a>
-                                );
-                              }}
-                            </For>
-                          </div>
-                        </Show>
+                        {(() => {
+                          const isSocialOrSite = (item: { url: string; title: string }) => {
+                            const meta = linkPlatform(item.url, item.title);
+                            if (['spotify', 'apple', 'soundcloud', 'youtube'].includes(meta.kind)) return false;
+                            if (/(?:tidal|deezer|pandora|audiomack|jiosaavn|saavn|gaana|wynk|bandcamp|lnk\.to|smarturl|ffm\.to|fanlink|orcd\.co|song\.link|odesli\.co|discord\.|presave|hyperfollow)/i.test(item.url)) return false;
+                            if (/\b(?:pre-?save|out\s+now|listen\s+now|sign\s+up|discord|merch|store|shop|tickets?|tour)\b/i.test(item.title || '')) return false;
+                            return true;
+                          };
+                          const socialLinks = () => (artist.links || []).filter(isSocialOrSite);
+                          return (
+                            <Show when={socialLinks().length > 0}>
+                              <div class="mt-5 flex flex-wrap gap-2">
+                                <For each={socialLinks()}>
+                                  {(item) => {
+                                    const meta = linkPlatform(item.url, item.title);
+                                    let handle = '';
+                                    try {
+                                      const p = new URL(item.url).pathname.match(/^\/([^/]+)/)?.[1];
+                                      if (p && ['instagram.com', 'x.com', 'twitter.com', 'tiktok.com', 'threads.net', 'facebook.com'].includes(meta.domain)) {
+                                        handle = '@' + p.replace(/^@/, '');
+                                      }
+                                    } catch {}
+                                    return (
+                                      <a
+                                        href={item.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-3.5 py-2 text-[13px] font-medium text-white/92 transition-colors hover:bg-white/[0.14]"
+                                      >
+                                        <SocialBrandGlyph kind={meta.kind} />
+                                        <span>{meta.label}</span>
+                                        <Show when={handle}>
+                                          <span class="text-white/55 text-[12px]">{handle}</span>
+                                        </Show>
+                                      </a>
+                                    );
+                                  }}
+                                </For>
+                              </div>
+                            </Show>
+                          );
+                        })()}
                       </div>
                     </div>
                   </div>

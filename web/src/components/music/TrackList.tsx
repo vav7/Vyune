@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
+import { createEffect, createMemo, createSelector, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { createVirtualizer } from '@tanstack/solid-virtual';
 import { ChevronDown, ChevronUp } from 'lucide-solid';
 import { Icon } from '@/components/icons/Icon';
@@ -47,9 +47,9 @@ const link = 'text-inherit hover:underline group-data-current/row:text-primary';
  * fill is clipped inside), brighter on hover, tinted red for the playing row.
  */
 const row = [
-  'group/row track-row relative grid items-center',
+  'group/row track-row vyune-track-row relative grid items-center',
   'border border-white/[0.06] hover:border-white/[0.18] hover:bg-white/[0.06]',
-  'transition-colors duration-150 ease-out select-none will-change-[background-color,border-color]',
+  'transition-[background-color,border-color] duration-150 ease-out select-none',
   'data-current:bg-[color-mix(in_srgb,var(--keyColor)_24%,rgba(255,255,255,0.08))] data-current:border-white/25',
 ].join(' ');
 
@@ -119,6 +119,7 @@ interface RowProps {
   track: Track;
   variant: Variant;
   position: number;
+  isCurrent: boolean;
   fallbackArtwork: string | null | undefined;
   onPlayRow: () => void;
   index?: number;
@@ -134,8 +135,8 @@ interface RowProps {
 
 function RowBase(props: RowProps) {
   const track = () => props.track;
-  const current = () => playerStore.current?.id === track().id;
-  const playing = () => playerStore.current?.id === track().id && playerStore.playing;
+  const current = () => props.isCurrent;
+  const playing = () => props.isCurrent && playerStore.playing;
   const onPlay = () => (current() ? playerStore.toggle() : props.onPlayRow());
   const [over, setOver] = createSignal(false);
 
@@ -172,7 +173,7 @@ function RowBase(props: RowProps) {
       <div class={`${cell} gap-3 min-w-0`}>
         <div class={`relative grid w-10 shrink-0 place-items-center${props.variant === 'playlist' ? ' ms-[7px]' : ''}`}>
           <Show when={props.variant === 'playlist'} fallback={
-            <span class="type-body text-secondary group-hover/row:invisible">
+            <span class="type-body vyune-tabular text-secondary group-hover/row:invisible">
               <Show when={current()} fallback={<span>{track().trackNumber ?? props.position}</span>}>
                 <span class="grid place-items-center text-key group-hover/row:invisible" aria-label="Now playing">
                   <Show when={playing()} fallback={<PlayIcon size={14} />}>
@@ -303,6 +304,8 @@ function RowBase(props: RowProps) {
  */
 export function TrackList(props: TrackListProps) {
   const playRow = (i: number) => (props.onPlayRow ? props.onPlayRow(i) : playList(props.tracks, i));
+  // O(1) active row selection: changing tracks only updates the old & new row instead of the whole list.
+  const isCurrentTrack = createSelector(() => playerStore.current?.id ?? null);
   let container!: HTMLDivElement;
   const [scrollElement, setScrollElement] = createSignal<HTMLElement | null>(null);
   // Where the list starts inside the scroll container. The virtualizer has to know this: the
@@ -363,6 +366,7 @@ export function TrackList(props: TrackListProps) {
                 variant={props.variant}
                 position={i() + 1}
                 index={i()}
+                isCurrent={isCurrentTrack(track.id)}
                 fallbackArtwork={props.fallbackArtwork}
                 onPlayRow={() => playRow(i())}
                 canReorder={!!props.onReorder}
@@ -398,6 +402,7 @@ export function TrackList(props: TrackListProps) {
                     track={props.tracks[item.index]!}
                     variant={props.variant}
                     position={item.index + 1}
+                    isCurrent={isCurrentTrack(props.tracks[item.index]!.id)}
                     fallbackArtwork={props.fallbackArtwork}
                     onPlayRow={() => playRow(item.index)}
                     canReorder={!!props.onReorder}

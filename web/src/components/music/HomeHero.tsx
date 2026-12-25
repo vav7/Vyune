@@ -48,7 +48,7 @@ export function HomeHero(props: { tracks: Track[] }) {
   createEffect(() => {
     const thumb = current()?.thumb;
     if (!thumb) return;
-    pageArtStore.set({ url: thumb, dim: 0.38 });
+    pageArtStore.set({ url: thumb, fallbackUrl: thumb, dim: 0.38 });
   });
 
   onCleanup(() => {
@@ -105,13 +105,13 @@ export function HomeHero(props: { tracks: Track[] }) {
                 {/* CTA buttons — clean Apple style, no outer glow */}
                 <div class="mt-9 flex flex-wrap items-center gap-4">
                   <button
-                    class="sq-pill inline-flex h-[58px] items-center gap-3 bg-white px-10 type-[700_17px/22px] text-black shadow-[0_12px_30px_-8px_rgba(0,0,0,0.65)] transition-all duration-300 hover:scale-[1.04] hover:bg-white/95 active:scale-95"
+                    class="sq-pill inline-flex h-[58px] items-center gap-3 bg-white px-10 type-[700_17px/22px] text-black shadow-[0_12px_30px_-8px_rgba(0,0,0,0.65)] transition-[transform,background-color,opacity] duration-200 hover:scale-[1.04] hover:bg-white/95 active:scale-[0.94]"
                     onClick={() => playList(slides(), index())}
                   >
                     <PlayIcon size={20} fill="currentColor" /> Play
                   </button>
                   <button
-                    class="vy-chip-glass sq-pill inline-flex h-[58px] items-center gap-3 px-8 type-[650_17px/22px] text-white transition-all duration-300 hover:bg-white/[0.16] hover:scale-[1.04] active:scale-95"
+                    class="vy-chip-glass sq-pill inline-flex h-[58px] items-center gap-3 px-8 type-[650_17px/22px] text-white transition-[transform,background-color,opacity] duration-200 hover:bg-white/[0.16] hover:scale-[1.04] active:scale-[0.94]"
                     onClick={() => shuffleList(slides())}
                   >
                     <ShuffleIcon size={19} /> Shuffle
@@ -119,7 +119,7 @@ export function HomeHero(props: { tracks: Track[] }) {
                   <Show when={track.albumId}>
                     <PrefetchLink
                       to={`/album/${encodeURIComponent(track.albumId!)}`}
-                      class="vy-chip-glass sq-pill inline-flex h-[58px] items-center px-7 type-[600_16px/22px] text-white/95 transition-all duration-300 hover:bg-white/[0.16] hover:scale-[1.03]"
+                      class="vy-chip-glass sq-pill inline-flex h-[58px] items-center px-7 type-[600_16px/22px] text-white/95 transition-[transform,background-color,opacity] duration-200 hover:bg-white/[0.16] hover:scale-[1.03] active:scale-[0.94]"
                     >
                       View album
                     </PrefetchLink>
@@ -170,7 +170,7 @@ export function HomeHero(props: { tracks: Track[] }) {
                 role="tab"
                 aria-selected={i() === index()}
                 aria-label={slide.title}
-                class="h-[4px] flex-1 overflow-hidden rounded-full bg-white/18 backdrop-blur-md [corner-shape:round]"
+                class="h-[4px] flex-1 overflow-hidden rounded-full bg-white/18 [corner-shape:round]"
                 onClick={() => setIndex(i())}
               >
                 <Show when={i() < index()}>

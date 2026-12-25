@@ -73,7 +73,7 @@ export function SearchBar(props: {
         <Show when={props.value}>
           <button
             type="button"
-            class="grid size-7 flex-none place-items-center rounded-full bg-white/[0.12] text-white/80 backdrop-blur-md transition-all duration-150 hover:bg-white/[0.22] hover:text-white active:scale-90"
+            class="grid size-7 flex-none place-items-center rounded-full bg-white/[0.14] text-white/80 transition-[transform,opacity,background-color,color] duration-150 hover:bg-white/[0.24] hover:text-white active:scale-[0.94]"
             aria-label="Clear search"
             onClick={() => {
               props.onClear();

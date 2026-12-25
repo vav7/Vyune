@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import { useQuery } from '@tanstack/solid-query';
 import { Check, Clapperboard, Disc3, MoreHorizontal, Sparkles } from 'lucide-solid';
+import { StarFilledIcon, StarIcon } from '@/components/icons/Transport';
 import { Menu, MenuHeader, MenuItem, MenuSeparator } from '@/components/Menu';
 import { Icon } from '@/components/icons/Icon';
 import { ART_MODE_LABEL, ART_MODES, artModeStore, type ArtMode } from '@/store/artMode';
@@ -99,6 +100,23 @@ export function PlayerMenu(props: {
             onClose={close}
             label="Player options"
           >
+            <Show when={currentTrack()}>
+              {(track) => {
+                const liked = () => playerStore.favorites.some((f) => f.id === track().id);
+                return (
+                  <MenuItem
+                    icon={liked() ? <StarFilledIcon size={16} /> : <StarIcon size={16} />}
+                    onSelect={() => {
+                      const added = playerStore.toggleFavorite(track());
+                      playerStore.showToast(added ? `♥ ${track().title}` : `Removed ${track().title}`);
+                    }}
+                  >
+                    {liked() ? 'Unfavorite' : 'Favorite'}
+                  </MenuItem>
+                );
+              }}
+            </Show>
+            <MenuSeparator />
             <Show when={!isDirectVideo()}>
               <MenuHeader>Display Mode</MenuHeader>
               <For each={ART_MODES}>

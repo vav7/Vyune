@@ -4,6 +4,10 @@ const NETWORKS = [
   ['TikTok', 'tiktok.com', 'P7085'],
   ['Facebook', 'facebook.com', 'P2013'],
   ['Threads', 'threads.net', 'P11892'],
+];
+
+const YT_BIO_NETWORKS = [
+  ...NETWORKS,
   ['SoundCloud', 'soundcloud.com', 'P3040'],
 ];
 
@@ -33,7 +37,7 @@ export function extractSocialMap(urls) {
       const host = url.hostname.replace(/^(www|m|mobile)\./, '').toLowerCase();
       if (/support\.google\.com$/i.test(host)) continue;
       const canonical = host === 'twitter.com' ? 'x.com' : host === 'threads.com' ? 'threads.net' : host;
-      const network = NETWORKS.find((n) => n[1] === canonical);
+      const network = YT_BIO_NETWORKS.find((n) => n[1] === canonical);
       const path = url.pathname.match(/^\/([^/]+)\/?$/)?.[1];
       if (!network || !path) continue;
       if (['tiktok.com', 'threads.net'].includes(canonical) && !path.startsWith('@')) continue;

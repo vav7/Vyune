@@ -141,7 +141,7 @@ export function SidePanel() {
           ref={shell}
           class={
             floating()
-              ? 'fixed z-[70] isolate flex h-[min(640px,78dvh)] min-h-[260px] w-[400px] min-w-[280px] max-h-[calc(100dvh-16px)] max-w-[calc(100vw-16px)] resize flex-col overflow-hidden rounded-[6px] bg-black/50 [backdrop-filter:blur(28px)_saturate(1.85)] border border-white/14 shadow-[0_32px_80px_-16px_rgba(0,0,0,0.85)] animate-[fade-in_160ms_ease-out_both] [&::-webkit-resizer]:bg-transparent max-sm:inset-0 max-sm:h-auto max-sm:w-full max-sm:max-w-none max-sm:resize-none max-sm:rounded-none max-sm:border-0'
+              ? 'fixed z-[70] isolate flex h-[min(640px,78dvh)] min-h-[260px] w-[400px] min-w-[280px] max-h-[calc(100dvh-16px)] max-w-[calc(100vw-16px)] resize flex-col overflow-hidden rounded-[6px] bg-[rgba(14,14,14,0.62)] [backdrop-filter:blur(22px)_saturate(1.2)] border border-white/14 shadow-[0_32px_80px_-16px_rgba(0,0,0,0.85)] animate-[fade-in_160ms_ease-out_both] [&::-webkit-resizer]:bg-transparent max-sm:inset-0 max-sm:h-auto max-sm:w-full max-sm:max-w-none max-sm:resize-none max-sm:rounded-none max-sm:border-0'
               : 'absolute top-[2px] bottom-[2px] right-[2px] z-(--z-web-chrome) isolate flex w-[calc(var(--side-panel-width)-4px)] animate-slide-in flex-col overflow-hidden rounded-[5px] panel-glass max-sm:inset-0 max-sm:w-full max-sm:rounded-none max-sm:border-0'
           }
           aria-label={active === 'up-next' ? 'Up Next' : 'Lyrics'}

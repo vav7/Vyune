@@ -33,9 +33,10 @@ import { AsyncResolver, TTLCache, safeFetch } from './cache.js';
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 
-const WIDE_WIDTH = 1600;
-const BANNER_WIDTH = 1600;
+const WIDE_WIDTH = 2048;
+const BANNER_WIDTH = 2048;
 const LOGO_WIDTH = 1000;
+const MIN_BANNER_ASPECT = 1.35;
 const APPLE_CATALOG = 'https://amp-api.music.apple.com/v1/catalog';
 const APPLE_STOREFRONT = (process.env.APPLE_STOREFRONT || 'us').toLowerCase();
 const motionCache = new AsyncResolver(new TTLCache({ max: 256, ttl: 24 * 3600_000 }), { ttl: 24 * 3600_000, negativeTtl: 2 * 3600_000 });
@@ -708,17 +709,17 @@ async function lookup(name) {
   const page = await findArtistPage(name, tokenPromise);
   if (!page) return null;
 
-  // Apple's catalogue API answers with three kilobytes of JSON, and the
-  // photograph in it is the artist's own picture — cropped to fill, at any
-  // size. The banner does not wait for the artist's page.
+  // Apple's catalogue API answers fast. Only treat it as the banner immediately
+  // when it provides a genuinely wide editorial hero (aspect >= 1.35); never
+  // flash a 1:1 square portrait stub in the widescreen hero while the page loads.
   const hero = await artistHero(page.id, tokenPromise);
-  if (hero) {
-    // The page carries the typeset name, the motion clip and, for some
-    // artists, a wider picture. It is worth the wait, but not the banner's.
+  if (hero?.banner && (hero.bannerAspect || 0) >= MIN_BANNER_ASPECT) {
     void enrichWithPage(name, page.link, hero);
     return { ...hero, transient: true };
   }
-  return artistPageArt(page.link);
+  const pageArt = await artistPageArt(page.link);
+  if (pageArt) return pageArt;
+  return hero ? { ...hero, transient: false } : null;
 }
 
 /**
@@ -731,15 +732,15 @@ async function enrichWithPage(name, link, base) {
     const pageArt = await artistPageArt(link);
     if (!pageArt) return;
     const key = normalizeName(name);
+    const mergedBanner = pageArt.banner || base.banner || null;
+    const mergedAspect = pageArt.banner ? pageArt.bannerAspect : base.bannerAspect;
     const merged = {
       ...base,
       ...pageArt,
-      // The page has no wide artwork of its own for many artists; the
-      // photograph is their banner, and it stays.
-      banner: pageArt.banner || base.banner || null,
-      bannerAspect: pageArt.bannerAspect || base.bannerAspect || null,
-      hero: pageArt.banner || base.banner || pageArt.hero || base.hero || null,
-      heroAspect: pageArt.bannerAspect || base.bannerAspect || pageArt.heroAspect || base.heroAspect || null,
+      banner: mergedBanner,
+      bannerAspect: mergedAspect || null,
+      hero: mergedBanner,
+      heroAspect: mergedAspect || null,
       wide: pageArt.wide || base.wide || null,
       wideAspect: pageArt.wideAspect || base.wideAspect || null,
       name: pageArt.name || base.name || null,
@@ -748,7 +749,7 @@ async function enrichWithPage(name, link, base) {
     };
     cache.set(key, merged, cache.ttl);
   } catch {
-    // The photograph is already on screen; the logo and clip are a bonus.
+    // The wide banner is already on screen; the logo and clip are a bonus.
   }
 }
 
@@ -782,22 +783,23 @@ async function artistHero(artistId, tokenPromise) {
   url.searchParams.set('extend', 'hero');
   const body = await appleCatalogGet(url.href, token);
   const attributes = body?.data?.[0]?.attributes;
-  const artwork = attributes?.hero?.[0]?.content?.[0]?.artwork || attributes?.artwork;
+  const artwork = attributes?.hero?.[0]?.content?.[0]?.artwork || null;
   if (!artwork?.url) return null;
   const width = Number(artwork.width) || 0;
   const height = Number(artwork.height) || 0;
-  const banner = imageAtWidth(artwork, BANNER_WIDTH, 1, 'webp');
+  const aspect = width > 0 && height > 0 ? width / height : 0;
+  if (aspect < MIN_BANNER_ASPECT) return null;
+  const banner = imageAtWidth(artwork, BANNER_WIDTH, aspect, 'webp');
   if (!banner) return null;
   return {
     name: attributes?.name || null,
-    // The photograph, cut to fill: the banner stretches it across the page.
     banner,
-    bannerAspect: width > 0 && height > 0 ? width / height : 1,
+    bannerAspect: aspect,
     hero: banner,
-    heroAspect: width > 0 && height > 0 ? width / height : 1,
-    square: banner,
-    wide: null,
-    wideAspect: null,
+    heroAspect: aspect,
+    square: null,
+    wide: banner,
+    wideAspect: aspect,
     logo: null,
     logoAspect: 0,
     motion: null,
@@ -835,52 +837,50 @@ function parseArtistPage(html) {
   const logoH = logo?.height || 0;
   const logoUrl = logo && logoW > 0 && logoH > 0 ? fillTemplate(logo.url, LOGO_WIDTH, Math.round((LOGO_WIDTH * logoH) / logoW), 'png') : null;
 
-  // The wide artwork is the banner when the artist has one: it was cut by
-  // Apple to fill the top of their page. Otherwise the photograph itself is
-  // the banner, and it stretches across the page.
-  const wideUrl = imageAtWidth(wide, WIDE_WIDTH, 16 / 9, 'webp');
-  const photoUrl = imageAtWidth(still, BANNER_WIDTH, 1, 'webp');
-  const bannerUrl = wideUrl || photoUrl;
-  const bannerAspect = wide?.width > 0 && wide?.height > 0
-    ? wide.width / wide.height
-    : still?.width > 0 && still?.height > 0
-      ? still.width / still.height
-      : 1;
+  const wideAspect = wide?.width > 0 && wide?.height > 0 ? wide.width / wide.height : 0;
+  const stillAspect = still?.width > 0 && still?.height > 0 ? still.width / still.height : 0;
+  const wideUrl = wideAspect >= MIN_BANNER_ASPECT ? imageAtWidth(wide, WIDE_WIDTH, wideAspect, 'webp') : null;
+  const photoUrl = imageAtWidth(still, BANNER_WIDTH, stillAspect || 1, 'webp');
+  const wideStillUrl = stillAspect >= MIN_BANNER_ASPECT ? photoUrl : null;
 
   const wideMotion = motionFrom(header.wideVideoArtwork);
-  const squareMotion = motionFrom(header.videoArtwork);
+  const wideMotionClip = wideMotion && wideMotion.aspect >= MIN_BANNER_ASPECT ? wideMotion : null;
 
-  // The clip is a different picture from the still, with its own colours —
-  // the page has to match whichever one is on screen.
-  const colours = wideMotion
+  // Banner MUST be genuinely landscape (>= 1.35): wideArtwork → wide still → 16:9 motion preview frame.
+  // Never stuff a 1:1 square portrait into `banner`/`hero` — keep `square` strictly separate for colour/avatars.
+  const bannerUrl = wideUrl || wideStillUrl || wideMotionClip?.preview || null;
+  const bannerAspect = wideUrl
+    ? wideAspect
+    : wideStillUrl
+      ? stillAspect
+      : wideMotionClip?.preview
+        ? wideMotionClip.aspect
+        : null;
+
+  // The clip is a different picture from the still, with its own colours.
+  const colours = wideMotionClip
     ? header.wideVideoArtwork?.dictionary?.motionArtistWide16x9?.previewFrame
       || header.wideVideoArtwork?.dictionary?.motionArtistFullscreen16x9?.previewFrame
-    : squareMotion
-      ? header.videoArtwork?.dictionary?.motionArtistSquare1x1?.previewFrame
-      : null;
+    : null;
 
   return {
-    // Apple's own name for the artist, as it typeset it on the page.
     name: header.title || null,
-    // The banner picture: the photograph, cut to fill.
     banner: bannerUrl,
     bannerAspect,
     hero: bannerUrl,
     heroAspect: bannerAspect,
     square: photoUrl,
     wide: wideUrl,
-    wideAspect: wide?.width > 0 && wide?.height > 0 ? wide.width / wide.height : null,
+    wideAspect: wideUrl ? wideAspect : null,
     logo: logoUrl,
     logoAspect: logoUrl ? logoW / logoH : 0,
-    // Artist heroes are wide. Prefer the matching wide clip and preview so
-    // the video does not letterbox or crop Apple's square motion artwork.
-    motion: wideMotion?.video || squareMotion?.video || null,
-    preview: wideMotion?.preview || squareMotion?.preview || null,
-    widePreview: wideMotion?.preview || null,
-    wideMotion: wideMotion?.video || null,
+    // Strictly wide (16:9) motion clips on artist heroes — never crop 1:1 square clips.
+    motion: wideMotionClip?.video || null,
+    preview: wideMotionClip?.preview || null,
+    widePreview: wideMotionClip?.preview || null,
+    wideMotion: wideMotionClip?.video || null,
     background: hexColor(colours?.bgColor) || hexColor(wide?.bgColor) || hexColor(still?.bgColor) || null,
     accent: hexColor(colours?.textColor1) || hexColor(wide?.textColor1) || hexColor(still?.textColor1) || null,
-    // The colour Apple fills the artist's Play button with.
     keyColor: hexColor(header.keyColor) || null,
   };
 }

@@ -76,12 +76,12 @@ function CategoryTile(props: { category: GenreCategory }) {
     <li>
       <PrefetchLink
         to={`/genre/${encodeURIComponent(cat().params)}/${encodeURIComponent(cat().label)}`}
-        class="genre-tile group relative flex aspect-[1.75] items-end overflow-hidden rounded-[16px] border border-white/12 bg-white/[0.05] p-4 text-white shadow-[0_6px_20px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.25)] transition-all duration-300 ease-out hover:-translate-y-1 hover:border-white/25 hover:bg-white/[0.09] hover:shadow-[0_14px_36px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.4)] focus-visible:outline-2 focus-visible:outline-white"
+        class="genre-tile group relative flex aspect-[1.75] items-end overflow-hidden rounded-[16px] border border-white/12 bg-white/[0.05] p-4 text-white shadow-[0_6px_20px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.25)] transition-[transform,border-color,background-color,box-shadow] duration-250 ease-out hover:-translate-y-1 hover:border-white/25 hover:bg-white/[0.09] hover:shadow-[0_14px_36px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.4)] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-white"
       >
         <CategoryArtwork label={cat().label} />
         <span class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent transition-opacity duration-200 group-hover:from-black/65" />
         <span class="relative z-[1] max-w-[85%] type-title-2-emphasized tracking-[-.02em] drop-shadow-[0_2px_8px_#0009]">{cat().label}</span>
-        <span class="absolute right-3.5 bottom-3.5 z-[1] grid size-8 translate-y-1 place-items-center rounded-full border border-white/30 bg-white/20 backdrop-blur-md shadow-[0_4px_12px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.5)] text-white opacity-0 transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100" aria-hidden="true">
+        <span class="absolute right-3.5 bottom-3.5 z-[1] grid size-8 translate-y-1 place-items-center rounded-full border border-white/30 bg-black/55 shadow-[0_4px_12px_rgba(0,0,0,0.4)] text-white opacity-0 transition-[transform,opacity] duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100" aria-hidden="true">
           <Icon of={ArrowRight} size={16} />
         </span>
       </PrefetchLink>

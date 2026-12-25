@@ -9,6 +9,7 @@
 
 import { ensureIndicFonts } from '@/lib/fonts';
 import { LyricClock } from '@/lib/clock';
+import { subscribePlaybackFrame } from '@/lib/playbackLoop';
 import { Check, ChevronDown, ChevronUp, Languages, RotateCw, Type } from 'lucide-solid';
 import { createEffect, createMemo, createSignal, For, lazy, on, onCleanup, onMount, Show, Suspense } from 'solid-js';
 import { useQuery } from '@tanstack/solid-query';
@@ -45,7 +46,7 @@ function LoadingDots(props: { small?: boolean }) {
  * so a missing bundled family does not split lyrics into inconsistent faces.
  */
 const LYRIC_FONT =
-  "'MC SF Pro Display', 'SF Pro Rounded', 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Inter Variable', 'Inter', system-ui, sans-serif";
+  "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter Variable', 'Inter', system-ui, sans-serif";
 
 let lyricFont: Promise<void> | null = null;
 let lyricFontLoaded = false;
@@ -305,7 +306,7 @@ function ProviderPicker(props: {
       <Show when={!props.full}>
         <div class="flex items-center gap-1.5">
           <button
-            class="grid size-8 place-items-center rounded-[10px] text-primary/80 bg-white/[0.11] backdrop-blur-xl backdrop-saturate-[1.85] border border-white/16 shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_2px_10px_rgba(0,0,0,0.26)] hover:text-white hover:bg-white/[0.20] transition-all duration-200 active:scale-90 aria-pressed:bg-white/[0.26] aria-pressed:border-white/35 aria-pressed:text-white aria-pressed:shadow-[inset_0_1px_0_rgba(255,255,255,0.42),0_4px_12px_rgba(0,0,0,0.3)]"
+            class="grid size-8 place-items-center rounded-[10px] text-primary/80 bg-white/[0.11] border border-white/16 shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_2px_10px_rgba(0,0,0,0.26)] hover:text-white hover:bg-white/[0.20] transition-[transform,opacity,background-color,border-color,color] duration-200 active:scale-90 aria-pressed:bg-white/[0.26] aria-pressed:border-white/35 aria-pressed:text-white aria-pressed:shadow-[inset_0_1px_0_rgba(255,255,255,0.42),0_4px_12px_rgba(0,0,0,0.3)]"
             aria-label="Toggle romanized lyrics"
             aria-pressed={props.romanization}
             title="Romanization"
@@ -314,7 +315,7 @@ function ProviderPicker(props: {
             <Icon of={Type} size={16} />
           </button>
           <button
-            class="grid size-8 place-items-center rounded-[10px] text-primary/80 bg-white/[0.11] backdrop-blur-xl backdrop-saturate-[1.85] border border-white/16 shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_2px_10px_rgba(0,0,0,0.26)] hover:text-white hover:bg-white/[0.20] transition-all duration-200 active:scale-90 aria-pressed:bg-white/[0.26] aria-pressed:border-white/35 aria-pressed:text-white aria-pressed:shadow-[inset_0_1px_0_rgba(255,255,255,0.42),0_4px_12px_rgba(0,0,0,0.3)]"
+            class="grid size-8 place-items-center rounded-[10px] text-primary/80 bg-white/[0.11] border border-white/16 shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_2px_10px_rgba(0,0,0,0.26)] hover:text-white hover:bg-white/[0.20] transition-[transform,opacity,background-color,border-color,color] duration-200 active:scale-90 aria-pressed:bg-white/[0.26] aria-pressed:border-white/35 aria-pressed:text-white aria-pressed:shadow-[inset_0_1px_0_rgba(255,255,255,0.42),0_4px_12px_rgba(0,0,0,0.3)]"
             aria-label="Toggle lyric translation"
             aria-pressed={props.translation}
             title="Translation"
@@ -495,7 +496,6 @@ export function LyricPreview(props?: { cinema?: boolean }) {
   const { query } = useLyricsResult();
   const trackId = () => playerStore.current?.id;
   const duration = () => playerStore.current?.duration || 0;
-  const playing = () => playerStore.playing;
   const [timeMs, setTimeMs] = createSignal(audio.currentTime * 1000);
 
   createEffect(() => {
@@ -503,18 +503,25 @@ export function LyricPreview(props?: { cinema?: boolean }) {
     setTimeMs(audio.currentTime * 1000);
   });
 
-  // Which line is current only needs a tenth of a second; the words are painted separately, every frame.
+  // Driven by the single master playback rAF loop, throttled to ~10Hz so we
+  // only poke the reactive signal when a line boundary could actually change
+  // (0 ticks/sec when paused or hidden).
   createEffect(() => {
     trackId();
-    const sync = () => setTimeMs(audio.currentTime * 1000);
-    audio.addEventListener('seeking', sync);
-    audio.addEventListener('seeked', sync);
-    let timer = 0;
-    if (playing()) timer = window.setInterval(sync, 100);
+    let lastSync = 0;
+    const unsub = subscribePlaybackFrame((nowMs, audioTime) => {
+      if (nowMs - lastSync < 100 && !audio.paused) return;
+      lastSync = nowMs;
+      const next = Math.trunc(audioTime * 1000);
+      setTimeMs((prev) => (prev === next ? prev : next));
+    });
+    const onSeek = () => setTimeMs(Math.trunc((audio.currentTime || 0) * 1000));
+    audio.addEventListener('seeking', onSeek);
+    audio.addEventListener('seeked', onSeek);
     onCleanup(() => {
-      clearInterval(timer);
-      audio.removeEventListener('seeking', sync);
-      audio.removeEventListener('seeked', sync);
+      unsub();
+      audio.removeEventListener('seeking', onSeek);
+      audio.removeEventListener('seeked', onSeek);
     });
   });
 
@@ -620,8 +627,8 @@ export function LyricPreview(props?: { cinema?: boolean }) {
       new Set(parts().map((p) => `${p.timestamp}|${p.endtime}`)).size > 1,
   );
   let words: HTMLParagraphElement | undefined;
-  // The sung part of each word, written straight to its element once per frame
-  // while the song moves (and once when it is paused or sought).
+  // The sung part of each word, written straight to its element on the master
+  // playback rAF loop (0 ticks/sec when paused or hidden).
   createEffect(() => {
     const el = words;
     const timed = wordTimced();
@@ -631,12 +638,9 @@ export function LyricPreview(props?: { cinema?: boolean }) {
     const spans = Array.from(el.children) as HTMLElement[];
     const written: number[] = [];
     const clock = new LyricClock(Math.trunc(audio.currentTime * 1000));
-    let frame = 0;
     let discontinuity = 0;
-    const draw = () => {
-      frame = 0;
-      const now = performance.now();
-      const rawAudioMs = Math.max(0, Math.trunc(audio.currentTime * 1000) + (lyricsStore.syncOffsetMs || 0));
+    const draw = (now: number, audioTime: number) => {
+      const rawAudioMs = Math.max(0, Math.trunc(audioTime * 1000) + (lyricsStore.syncOffsetMs || 0));
       const ms = clock.frame(now, rawAudioMs, now, discontinuity);
       list.forEach((part, i) => {
         const start = part.timestamp || current.timestamp;
@@ -648,31 +652,19 @@ export function LyricPreview(props?: { cinema?: boolean }) {
           span.style.setProperty('--fill', value.toFixed(3));
         }
       });
-      if (!audio.paused) frame = requestAnimationFrame(draw);
-    };
-    const wake = () => {
-      if (!frame) {
-        clock.restart();
-        frame = requestAnimationFrame(draw);
-      }
     };
     const onSeek = () => {
       discontinuity++;
-      wake();
+      clock.restart();
+      draw(performance.now(), audio.currentTime || 0);
     };
-    draw();
-    audio.addEventListener('play', wake);
-    audio.addEventListener('playing', wake);
+    const unsub = subscribePlaybackFrame((now, audioTime) => draw(now, audioTime));
     audio.addEventListener('seeked', onSeek);
     audio.addEventListener('seeking', onSeek);
-    audio.addEventListener('timeupdate', wake);
     onCleanup(() => {
-      cancelAnimationFrame(frame);
-      audio.removeEventListener('play', wake);
-      audio.removeEventListener('playing', wake);
+      unsub();
       audio.removeEventListener('seeked', onSeek);
       audio.removeEventListener('seeking', onSeek);
-      audio.removeEventListener('timeupdate', wake);
     });
   });
 

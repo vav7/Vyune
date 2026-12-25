@@ -1,18 +1,16 @@
-/* AppleArtistBanner.tsx — Apple's own artist banner, made big.
+/* AppleArtistBanner.tsx — Detoxed, landscape-only artist hero with cinema transitions.
  *
- * What an Apple Music artist page wears: a wide hero that fills the top of the
- * page, the artist's title logo typeset over it, and for many artists a
- * looping 16:9 motion clip that stands in for the still.
+ * Strict priority (zero square cutouts, zero pixelated avatars):
+ *   1. Apple Music wide 16:9 Motion Video (preloads behind its 16:9 preview frame)
+ *   2. Apple Music wide editorial banner (aspect >= 1.35, 2048px WebP)
+ *   3. YouTube Music landscape header banner (aspect >= 1.5, 2048px)
+ *   4. Official YouTube channel banner (uncropped 2048×1152)
+ *   5. Atmospheric color wash (ArtworkBackdrop) derived from avatar/square art
  *
- * The motion is shown whole: the band keeps the clip's own 16:9 shape (capped
- * to the screen's height), the name or logo stays pinned at the bottom-left
- * above the video, and the bottom edge dissolves into the page. When the clip
- * is playing it is also handed to the page (`onMotionVideo`), which frosts a
- * blurred copy of it behind everything — the old stills and their colour
- * washes are dropped the moment it is on screen.
- *
- * Fallback order when Apple has less: wide still → the clip's preview frame →
- * the YouTube Music artist picture.
+ * Transitions are cool, mature, and GPU-composited:
+ *   • Decoded double-buffered still crossfade with gentle scale(1.03 → 1) settle
+ *   • Smooth 780ms motion video reveal once frames are actively playing
+ *   • Never flashes a 1:1 avatar or low-res (<640px) image inside the widescreen hero
  */
 
 import { createEffect, createMemo, createSignal, onCleanup, Show, type JSX } from 'solid-js';
@@ -24,6 +22,10 @@ import { attachHlsClip, type ClipHandle } from '@/lib/hlsClip';
 import { useTier } from '@/lib/perf';
 import type { AppleArtistArt } from '@/lib/types';
 
+const MIN_BANNER_ASPECT = 1.35;
+const MIN_BANNER_WIDTH = 640;
+const ART_KEY = 'mc_apple_art_v2:';
+
 const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 
 function useReducedMotion() {
@@ -34,7 +36,6 @@ function useReducedMotion() {
   return reduced;
 }
 
-/** The tab being in front is all the clip needs: it also feeds the page's frosted background. */
 function useTabVisible() {
   const [visible, setVisible] = createSignal(document.visibilityState === 'visible');
   const listener = () => setVisible(document.visibilityState === 'visible');
@@ -43,9 +44,23 @@ function useTabVisible() {
   return visible;
 }
 
+/** Reject obvious square / tiny avatar URLs (e.g. search-hint thumbnails) before requesting them. */
+function isLikelyLandscapeUrl(url?: string | null): boolean {
+  if (!url) return false;
+  const wh = url.match(/=w(\d+)-h(\d+)/i);
+  if (wh) {
+    const w = Number(wh[1]);
+    const h = Number(wh[2]);
+    if (w < MIN_BANNER_WIDTH || h <= 0 || w / h < MIN_BANNER_ASPECT) return false;
+    return true;
+  }
+  const sq = url.match(/=s(\d+)/i);
+  if (sq) return false;
+  return true;
+}
+
 function useMotionClip(source: () => string | null | undefined, active: () => boolean) {
   let handle: ClipHandle | null = null;
-
   const [element, setElement] = createSignal<HTMLVideoElement | null>(null);
 
   createEffect(() => {
@@ -86,19 +101,18 @@ function useMotionClip(source: () => string | null | undefined, active: () => bo
 
 interface BannerProps {
   name: string;
-  /** The YouTube Music artist picture: the fallback banner. */
+  /** YouTube Music landscape header banner (never assumed landscape without checking). */
   thumb?: string | null;
-  /** Optional subtitle (e.g. monthly listeners / subscribers). */
+  /** Uncropped 16:9 official YouTube channel banner backup. */
+  channelBanner?: string | null;
+  /** Square profile avatar used solely for background color mood when no wide banner exists. */
+  avatar?: string | null;
   subtitle?: string | null;
-  /** Optional action buttons rendered on the hero bar (Info, Play, Favorite). */
   actions?: JSX.Element;
-  /** Called with the playing clip once it is on screen, and null when it goes. */
   onMotionVideo?: (video: HTMLVideoElement | null) => void;
-  /** The artwork the page's colour should follow while no motion is playing. */
   onPalette?: (palette: { artwork: string | null }) => void;
 }
 
-const ART_KEY = 'mc_apple_art_v1:';
 function readStoredArt(name: string): { art: AppleArtistArt; at: number } | null {
   try {
     const raw = localStorage.getItem(ART_KEY + name.toLowerCase());
@@ -109,26 +123,25 @@ function readStoredArt(name: string): { art: AppleArtistArt; at: number } | null
     return null;
   }
 }
+
 function writeStoredArt(name: string, art: AppleArtistArt) {
   try {
     if (art && !art.transient) localStorage.setItem(ART_KEY + name.toLowerCase(), JSON.stringify({ art, at: Date.now() }));
   } catch {
-    /* storage can be full or unavailable */
+    /* storage full or unavailable */
   }
 }
 
 export function AppleArtistBanner(props: BannerProps) {
   const name = () => props.name;
-  const thumb = () => props.thumb;
   const reduced = useReducedMotion();
   const tier = useTier();
   const still = () => reduced() || !tier.motion;
   const tabVisible = useTabVisible();
-  // A repeat visit starts from what the last one found (kept on this device for a day),
-  // so the banner and its clip are asked for at once instead of after a round trip.
+
   const stored = createMemo(() => readStoredArt(name()));
   const query = useQuery(() => ({
-    queryKey: ['apple-art', name()],
+    queryKey: ['apple-art-v2', name()],
     queryFn: async () => {
       const fresh = await api.appleArtist(name());
       writeStoredArt(name(), fresh);
@@ -136,20 +149,32 @@ export function AppleArtistBanner(props: BannerProps) {
     },
     initialData: () => stored()?.art,
     initialDataUpdatedAt: () => stored()?.at,
-    staleTime: (query) => (query.state.data?.transient ? 0 : 24 * 3600_000),
-    refetchInterval: (query) => (query.state.data?.transient ? 5_000 : false),
+    staleTime: (q) => (q.state.data?.transient ? 0 : 24 * 3600_000),
+    refetchInterval: (q) => (q.state.data?.transient ? 5_000 : false),
     refetchIntervalInBackground: false,
     retry: false,
     enabled: !!name(),
   }));
 
   const art = () => query.data;
-  const wideClip = () => !!art()?.wideMotion;
-  const motionSource = () => art()?.wideMotion ?? art()?.motion ?? null;
-  const clip = useMotionClip(() => still() ? null : motionSource(), () => tabVisible() && !still());
+  const motionSource = () => art()?.wideMotion ?? null;
+  const clip = useMotionClip(() => (still() ? null : motionSource()), () => tabVisible() && !still());
   const video = clip.element;
+
   const [motionReady, setMotionReady] = createSignal(false);
   const [stillsGone, setStillsGone] = createSignal(false);
+  const [rejectedUrls, setRejectedUrls] = createSignal<string[]>([]);
+  const [loadedUrl, setLoadedUrl] = createSignal<string | null>(null);
+
+  const rejectUrl = (url: string) => {
+    setRejectedUrls((prev) => (prev.includes(url) ? prev : [...prev, url]));
+  };
+
+  createEffect(() => {
+    name();
+    setRejectedUrls([]);
+    setLoadedUrl(null);
+  });
 
   createEffect(() => {
     motionSource();
@@ -158,11 +183,10 @@ export function AppleArtistBanner(props: BannerProps) {
     setStillsGone(false);
   });
 
-  // Once the clip is truly playing, the stills have done their job: let the
-  // crossfade finish, then stop drawing them at all.
+  // Once the 16:9 motion clip is smoothly playing and crossfaded in, retire the still layer.
   createEffect(() => {
     if (!motionReady()) return;
-    const timer = window.setTimeout(() => setStillsGone(true), 1600);
+    const timer = window.setTimeout(() => setStillsGone(true), 950);
     onCleanup(() => window.clearTimeout(timer));
   });
 
@@ -171,77 +195,116 @@ export function AppleArtistBanner(props: BannerProps) {
     onCleanup(() => props.onMotionVideo?.(null));
   });
 
-  // Fast, single HD WebP/high-res banner — no slow multi-image blurry slideshow.
-  const wideSource = () => {
-    const value = art();
-    const banner = value?.banner || value?.wide || null;
-    const aspect = value?.bannerAspect || value?.wideAspect || 0;
-    if (banner && aspect >= 1.35) return banner;
-    if (value?.widePreview) return value.widePreview;
-    return null;
-  };
-  const ytLandscape = () => {
-    const raw = thumb();
-    if (!raw) return null;
-    // YouTube banner URLs with wide dimensions (=w1920-h800...) stay landscape HD
-    if (/=w\d+-h\d+/i.test(raw)) {
-      const m = raw.match(/=w(\d+)-h(\d+)/i);
-      if (m && Number(m[1]) / Math.max(1, Number(m[2])) >= 1.35) return raw;
-    }
-    return null;
-  };
-  const primaryBanner = () => wideSource() || ytLandscape() || art()?.banner || thumb() || art()?.square || art()?.hero || null;
-  const hasWide = () => !!(wideSource() || ytLandscape());
-  const bannerImg = () => (primaryBanner() ? proxiedImg(primaryBanner()!) : null);
+  // Strictly ordered, landscape-only banner candidate list.
+  const candidates = createMemo(() => {
+    const a = art();
+    const list: string[] = [];
+    const push = (url?: string | null, aspect?: number | null) => {
+      if (!url) return;
+      if (aspect != null && aspect > 0 && aspect < MIN_BANNER_ASPECT) return;
+      if (!isLikelyLandscapeUrl(url)) return;
+      if (!list.includes(url)) list.push(url);
+    };
 
-  const background = () => art()?.background ?? null;
-  const paletteSource = () => primaryBanner() || null;
+    // 1. Apple Music 16:9 preview frame when motion clip exists (guarantees pixel-matched fade into video)
+    if (motionSource() && !still()) {
+      push(a?.widePreview, 16 / 9);
+    }
+    // 2. Apple Music wide editorial banner
+    push(a?.wide, a?.wideAspect ?? null);
+    push(a?.banner, a?.bannerAspect ?? null);
+    push(a?.widePreview, 16 / 9);
+    // 3. YouTube Music landscape header banner
+    push(props.thumb, null);
+    // 4. Official YouTube channel uncropped 16:9 banner
+    push(props.channelBanner, 16 / 9);
+
+    const rejected = new Set(rejectedUrls());
+    return list.filter((u) => !rejected.has(u));
+  });
+
+  const activeBanner = () => candidates()[0] ?? null;
+  const bannerImg = () => (activeBanner() ? proxiedImg(activeBanner()!) : null);
+  const bannerIsLoaded = () => !!bannerImg() && loadedUrl() === bannerImg();
+
+  // Colour mood source for page background (square/avatar is great for colour sampling, never for hero rendering).
+  const paletteSource = () =>
+    activeBanner() || art()?.square || props.thumb || props.avatar || null;
+
   createEffect(() => {
     props.onPalette?.({ artwork: paletteSource() });
   });
 
-  const posterSource = () => art()?.widePreview || art()?.preview || primaryBanner();
-  const poster = () => (posterSource() ? proxiedImg(posterSource()!) : null);
+  const poster = () => (art()?.widePreview ? proxiedImg(art()!.widePreview!) : bannerImg());
   const logo = () => (art()?.logo ? proxiedImg(art()!.logo!) : null);
   const displayName = () => art()?.name || name();
+  const background = () => art()?.background ?? null;
 
   const isMotion = () => !!(motionSource() && !still() && motionReady());
   const planeEl = () => (typeof document !== 'undefined' ? document.getElementById('artist-plane') : null);
 
   return (
     <header
-      class="artist-banner relative"
+      class="artist-banner relative transition-[height] duration-[700ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
       data-apple-banner={art() ? true : undefined}
       data-motion={isMotion() ? 'true' : undefined}
       style={{
         height: isMotion() ? '100dvh' : 'clamp(500px, 74vh, 780px)',
       }}
     >
-      {/* Portal hero image & motion video into #artist-plane so it spans edge-to-edge under the sidebar */}
       <Show when={planeEl()}>
         {(mount) => (
           <Portal mount={mount()}>
-            <div class="absolute inset-0 hero-settle">
-              <Show when={!stillsGone() && bannerImg()}>
-                {(src) => (
-                  <>
-                    <Show when={!hasWide()}>
-                      <ArtworkBackdrop artworkUrl={primaryBanner()!} variant="inline" />
-                    </Show>
-                    <img
-                      src={src()}
-                      alt=""
-                      referrerPolicy="no-referrer"
-                      decoding="async"
-                      fetchpriority="high"
-                      class={`absolute inset-0 z-[1] size-full transition-opacity duration-500 ${
-                        hasWide() ? 'object-cover object-[center_32%]' : 'object-contain object-center'
-                      }`}
-                    />
-                  </>
+            <div class="absolute inset-0 overflow-hidden bg-[#08080a]">
+              {/* Always-soft atmospheric wash derived from palette art: zero blank flash while HD loads,
+                  and a mature editorial hero when an artist has no landscape banner at all. */}
+              <Show when={!stillsGone() && paletteSource()}>
+                {(colorArt) => (
+                  <div
+                    class={`absolute inset-0 transition-opacity duration-[850ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      bannerIsLoaded() ? 'opacity-0' : 'opacity-100'
+                    }`}
+                  >
+                    <ArtworkBackdrop artworkUrl={colorArt()} variant="inline" />
+                  </div>
                 )}
               </Show>
 
+              {/* Strictly landscape, high-res banner with smooth cinematic crossfade & subtle settle */}
+              <Show when={!stillsGone() && activeBanner() && bannerImg()}>
+                {(src) => (
+                  <img
+                    src={src()}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    decoding="async"
+                    fetchpriority="high"
+                    class={`absolute inset-0 z-[1] size-full object-cover object-[center_28%] will-change-[transform,opacity] transition-[opacity,transform] duration-[720ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      bannerIsLoaded() ? 'opacity-100 scale-100' : 'opacity-0 scale-[1.035]'
+                    }`}
+                    onLoad={(e) => {
+                      const img = e.currentTarget;
+                      const raw = activeBanner();
+                      if (
+                        raw &&
+                        (img.naturalWidth < MIN_BANNER_WIDTH ||
+                          img.naturalHeight <= 0 ||
+                          img.naturalWidth / img.naturalHeight < MIN_BANNER_ASPECT)
+                      ) {
+                        rejectUrl(raw);
+                        return;
+                      }
+                      setLoadedUrl(src());
+                    }}
+                    onError={() => {
+                      const raw = activeBanner();
+                      if (raw) rejectUrl(raw);
+                    }}
+                  />
+                )}
+              </Show>
+
+              {/* Apple Music 16:9 motion video: glides in smoothly over its pixel-matched preview frame */}
               <Show when={motionSource() && !still()}>
                 <video
                   ref={clip.setElement}
@@ -252,7 +315,9 @@ export function AppleArtistBanner(props: BannerProps) {
                   autoplay
                   preload="auto"
                   aria-hidden="true"
-                  class={`absolute inset-0 z-[3] size-full ${wideClip() ? 'object-cover object-[center_32%]' : 'object-contain object-center'} transition-opacity duration-[450ms] ease-out ${motionReady() ? 'opacity-100' : 'opacity-0'}`}
+                  class={`absolute inset-0 z-[3] size-full object-cover object-[center_28%] will-change-[transform,opacity] transition-[opacity,transform] duration-[780ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    motionReady() ? 'opacity-100 scale-100' : 'opacity-0 scale-[1.025]'
+                  }`}
                   onPlaying={() => setMotionReady(true)}
                   onCanPlay={(e) => {
                     if (tabVisible() && !still()) e.currentTarget.play().catch(() => undefined);
@@ -265,9 +330,9 @@ export function AppleArtistBanner(props: BannerProps) {
         )}
       </Show>
 
-      {/* Centered artist signature logo / name + exact 3 circular action buttons */}
+      {/* Artist signature logo / title + action buttons */}
       <div
-        class={`absolute inset-x-0 z-[4] flex flex-wrap items-center justify-between gap-4 px-(--body-gutter) max-sm:flex-col max-sm:items-start hero-name ${
+        class={`absolute inset-x-0 z-[4] flex flex-wrap items-center justify-between gap-4 px-(--body-gutter) max-sm:flex-col max-sm:items-start hero-name transition-[bottom] duration-[700ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isMotion() ? 'bottom-[max(15%,104px)]' : 'bottom-[8%]'
         }`}
       >

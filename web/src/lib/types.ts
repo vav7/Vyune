@@ -83,6 +83,10 @@ export interface ArtistPage {
   subscribers?: string | null;
   listeners?: string | null;
   thumb?: string | null;
+  /** Uncropped 16:9 official YouTube channel banner (backup when YTM has no landscape header). */
+  channelBanner?: string | null;
+  /** Square profile avatar for the About card portrait (never used as the hero banner). */
+  avatar?: string | null;
   radioId?: string | null;
   topSongs: Track[];
   videos?: ArtistVideoItem[];

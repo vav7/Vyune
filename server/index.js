@@ -23,7 +23,6 @@ import { TTLCache, AsyncResolver, withTimeout, persistCaches } from './cache.js'
 import * as yt from './yt.js';
 import { isNotArtist } from './yt.js';
 import * as saavn from './saavn.js';
-import { artistImages } from './artistimages.js';
 import { normalizeFilter, searchContinuation, searchPage, searchSuggestions, searchTypeahead } from './search.js';
 import { identify } from './identify.js';
 import { registerProxies, streamMedia } from './proxy.js';
@@ -776,7 +775,7 @@ app.get('/api/track', async (c) => {
 app.get('/api/artist', async (c) => {
   const id = String(c.req.query('id') || '');
   if (!id) return c.json({ error: 'id required' }, 400);
-  const key = `ar:v3:${id}`;
+  const key = `ar:v6:${id}`;
   const page = await artistCache.resolve(key, () => yt.getArtistPage(id));
   if (!page) return c.json({ error: 'artist_temporarily_unavailable' }, 503);
   // Do not cache a transient empty InnerTube response or present a blank
@@ -977,14 +976,6 @@ app.get('/api/apple-artist', async (c) => {
     // Don't turn an optional Apple enhancement into a failing artist page.
     return c.json({ ...empty, transient: true });
   }
-});
-
-/** Extra HD pictures of an artist, for the slideshow when Apple has no clip. */
-app.get('/api/artist-images', async (c) => {
-  const name = String(c.req.query('name') || '').trim();
-  if (!name) return c.json({ error: 'name required' }, 400);
-  const images = await withTimeout(artistImages(name), 5_000, []);
-  return c.json({ images: images || [] });
 });
 
 /** Apple album motion for the full-screen player; falls back to 30s Apple MV preview when no motion art exists. */

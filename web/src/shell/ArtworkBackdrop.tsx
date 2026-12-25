@@ -25,7 +25,7 @@ export function ArtworkBackdrop(props: {
       <ImageFrost
         src={props.artworkUrl || props.fallbackUrl || null}
         palette={color()?.palette}
-        dim={(color()?.lum ?? 0) > 0.6 ? 0.56 : props.variant === 'page' ? 0.54 : 0.42}
+        dim={(color()?.lum ?? 0) > 0.6 ? 0.5 : props.variant === 'page' ? 0.38 : 0.42}
         class="bg-transparent"
       />
     </div>

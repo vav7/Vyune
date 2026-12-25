@@ -80,18 +80,6 @@
 }
 
 @layer components {
-  .glow-ring { position: relative; isolation: isolate; }
-  .glow-ring::before {
-    content: '';
-    position: absolute;
-    inset: -1.5px;
-    z-index: -1;
-    border-radius: inherit;
-    background: conic-gradient(from var(--spin), #ff5a7a, #7a6bff, #29d4ff, #ff5a7a);
-    animation: spin-angle 7s linear infinite;
-  }
-  @keyframes spin-angle { to { --spin: 360deg; } }
-
   .vyune-logo-shine {
     mask-image: linear-gradient(110deg, transparent 0%, #fff 44%, #fff 52%, transparent 100%);
     mask-size: 300% 100%;
@@ -122,7 +110,7 @@
     height: 4px;
     border-radius: 999px;
     background: currentColor;
-    animation: lyric-dot 0.9s ease-in-out infinite alternate;
+    animation: lyric-loading-dot 0.9s ease-in-out infinite alternate;
   }
 
   .lyric-loading-dots i:nth-child(2) { animation-delay: 0.15s; }
@@ -130,7 +118,7 @@
   .lyric-loading-dots-small { gap: 3px; }
   .lyric-loading-dots-small i { width: 3px; height: 3px; }
 
-  @keyframes lyric-dot {
+  @keyframes lyric-loading-dot {
     from { opacity: 0.3; transform: translateX(-2px); }
     to { opacity: 1; transform: translateX(2px); }
   }
@@ -380,7 +368,7 @@
 
 
 
-/* The player pill's glass: neutral, crisp Apple smoked glass with zero colour tinting. */
+/* The player pill's glass: crystal-clear Apple Liquid Glass that refracts underlying artwork colors. */
 @utility glass-pill {
   isolation: isolate;
 
@@ -395,31 +383,37 @@
 
   &::before {
     z-index: -1;
-    background: rgba(18, 18, 18, 0.40);
-    backdrop-filter: blur(var(--vy-glass-blur)) saturate(var(--vy-glass-sat));
-    -webkit-backdrop-filter: blur(var(--vy-glass-blur)) saturate(var(--vy-glass-sat));
-    transition: background-color 400ms cubic-bezier(0.22, 1, 0.36, 1), --vy-glint-a 0.35s var(--ease-glide);
+    background:
+      radial-gradient(140px circle at var(--mx, 50%) var(--my, 15%), rgba(255, 255, 255, var(--vy-glint-a, 0)), transparent 72%),
+      linear-gradient(180deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.025) 44%, rgba(0, 0, 0, 0.10) 100%),
+      rgba(20, 20, 20, 0.24);
+    backdrop-filter: blur(22px) saturate(1.9) brightness(0.96);
+    -webkit-backdrop-filter: blur(22px) saturate(1.9) brightness(0.96);
+    transition: background-color 300ms cubic-bezier(0.22, 1, 0.36, 1), --vy-glint-a 280ms var(--ease-glide);
     box-shadow:
-      var(--vy-glass-shadow),
-      inset 0 0.5px 0 rgba(255, 255, 255, 0.46),
-      inset 0 -0.5px 0 rgba(255, 255, 255, 0.10);
+      0 14px 36px -6px rgba(0, 0, 0, 0.44),
+      0 4px 12px -2px rgba(0, 0, 0, 0.22),
+      inset 0 1px 0 rgba(255, 255, 255, 0.36),
+      inset 0 -0.5px 0 rgba(255, 255, 255, 0.16),
+      inset 0 0 16px rgba(255, 255, 255, 0.045);
   }
 
   @media (hover: hover) {
     &[data-glint]:hover::before {
-      --vy-glint-a: 0.035;
+      --vy-glint-a: 0.09;
     }
   }
 
   &::after {
     z-index: 2;
-    padding: 0.5px;
+    padding: 0.75px;
     background: linear-gradient(
-      135deg,
-      rgba(255, 255, 255, 0.50) 0%,
-      rgba(255, 255, 255, 0.12) 45%,
-      rgba(255, 255, 255, 0.06) 75%,
-      rgba(255, 255, 255, 0.22) 100%
+      145deg,
+      rgba(255, 255, 255, 0.58) 0%,
+      rgba(255, 255, 255, 0.18) 24%,
+      rgba(255, 255, 255, 0.07) 50%,
+      rgba(255, 255, 255, 0.18) 76%,
+      rgba(255, 255, 255, 0.42) 100%
     );
     -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
     -webkit-mask-composite: xor;
@@ -528,7 +522,7 @@
 .lyric-preview-lead,
 .lyric-preview-next,
 .lyric-preview-copy {
-  font-family: 'MC SF Pro Display', 'SF Pro Rounded', 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Inter Variable', 'Inter', system-ui, sans-serif !important;
+  font-family: var(--font-sans) !important;
   font-kerning: normal;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -729,8 +723,6 @@
     background: rgba(255, 255, 255, 0.05);
     border: 1px solid rgba(255, 255, 255, 0.10);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
   }
   [data-emphasized] .track-row > div > div:first-child {
     font: 600 15px / 20px var(--font-family);
@@ -763,50 +755,6 @@
     background-color: transparent !important;
     transition: background-color 1200ms cubic-bezier(0.4, 0, 0.2, 1) !important;
   }
-}
-
-/*
- * The toast: the app's one addition — a glass pill over the player for
- * favorites, the sleep timer and radio notices.
- */
-@layer components {
-  .toast-pill {
-    position: fixed;
-    left: 50%;
-    bottom: calc(var(--player-pill-height) + var(--player-bottom-offset) + 16px);
-    z-index: var(--z-modal);
-    max-width: min(420px, calc(100vw - 40px));
-    translate: -50% 8px;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.18s ease-in, translate 0.18s var(--ease-out-panel);
-    border-radius: 1000px;
-    padding: 8px 16px;
-    font: var(--callout-emphasized);
-    color: var(--systemPrimary);
-    background-color: var(--systemStandardThickMaterialSover);
-    box-shadow: 0 0 0 0.5px var(--vibrantDivider), 0 8px 30px var(--glassMaterialShadowColor);
-    backdrop-filter: saturate(2.2) blur(32px);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .toast-pill.show {
-    opacity: 1;
-    translate: -50% 0;
-  }
-  @media (max-width: 483.99px) {
-    .toast-pill {
-      bottom: calc(var(--mini-player-height) + 16px);
-    }
-  }
-}
-
-/* Registered at the top level so the sweep angle can animate. */
-@property --spin {
-  syntax: '<angle>';
-  inherits: false;
-  initial-value: 0deg;
 }
 
 /* Three-column responsive layout (report §1): sidebar | page | side panel. */
@@ -903,7 +851,7 @@
   isolation: isolate;
 }
 
-/* ---- Dual-Mirror Inverted Aurora Frosted Glass Backdrop (zero banding, GPU-only drift) ---- */
+/* Frosted Glass Backdrop (zero banding, GPU-only) */
 .ambient {
   position: absolute;
   inset: 0;
@@ -925,24 +873,6 @@
 }
 .ambient-field {
   transition: background-image 1.6s ease-out, background-color 1.6s ease-out;
-  will-change: transform;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .ambient-aurora {
-    animation: aurora-drift 28s ease-in-out infinite alternate;
-    transform-origin: center center;
-  }
-  @keyframes aurora-drift {
-    0% {
-      transform: scale(1.08) translate3d(-1.5%, -1%, 0) rotate(-0.8deg);
-    }
-    50% {
-      transform: scale(1.13) translate3d(1.5%, 1.2%, 0) rotate(0.9deg);
-    }
-    100% {
-      transform: scale(1.09) translate3d(-1%, 1.6%, 0) rotate(-0.5deg);
-    }
-  }
 }
 .ambient-field img,
 .ambient-field canvas {
@@ -1000,9 +930,9 @@ body:has(#scrollable-page[data-scrolled="true"]) #artist-plane:not(:empty) {
     transition: background-color 0.35s ease, backdrop-filter 0.35s ease;
   }
   body:has(.artist-banner[data-motion="true"]):has(#scrollable-page[data-scrolled="true"]) [data-sidebar] {
-    background: rgba(10, 10, 14, 0.46) !important;
-    backdrop-filter: blur(28px) saturate(160%) !important;
-    -webkit-backdrop-filter: blur(28px) saturate(160%) !important;
+    background: rgba(14, 14, 14, 0.54) !important;
+    backdrop-filter: blur(24px) saturate(1.2) !important;
+    -webkit-backdrop-filter: blur(24px) saturate(1.2) !important;
     border-right-color: rgba(255, 255, 255, 0.12) !important;
   }
 }
@@ -1067,11 +997,8 @@ body:has(#scrollable-page[data-scrolled="true"]) #artist-plane:not(:empty) {
 .sr-field button { border: 0; padding: 0; }
 
 
-/* Artist page: keep the blurred motion backdrop and scroll on their own compositor layers. */
+/* Artist page: keep hero transitions crisp on compositor. */
 .artist-rise { will-change: auto; }
-@media (prefers-reduced-motion: no-preference) {
-  .mc-ambient { will-change: opacity; }
-}
 
 
 /* ------------------------------------------------------------------ */

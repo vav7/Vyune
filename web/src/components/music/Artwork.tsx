@@ -144,9 +144,9 @@ export function Artwork(props: ArtworkProps) {
             alt=""
             // googleusercontent throttles hotlinked images (429) by Referer.
             referrerPolicy="no-referrer"
-            loading="eager"
+            loading={props.eager ? 'eager' : 'lazy'}
             fetchpriority={props.eager ? 'high' : 'auto'}
-            decoding="sync"
+            decoding={props.eager ? 'sync' : 'async'}
             draggable={false}
             onLoad={(e) => {
               const img = e.currentTarget;

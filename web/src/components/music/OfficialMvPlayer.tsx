@@ -133,6 +133,11 @@ export function OfficialMvPlayer(props: {
     }
 
     if (id === lastLoadedId) return;
+    if (videoEl && lastLoadedId !== null) {
+      videoEl.pause();
+      videoEl.removeAttribute('src');
+      videoEl.load();
+    }
     lastLoadedId = id;
     recoveredIds.delete(id);
     lockedBarVideoId = null;
@@ -167,17 +172,23 @@ export function OfficialMvPlayer(props: {
     const onPause = () => videoEl?.pause();
     const onSeeked = () => syncToAudio(true);
     const onTimeUpdate = () => syncToAudio(false);
+    const onVisibility = () => {
+      if (document.hidden) videoEl?.pause();
+      else if (!audio.paused && playerStore.playing) syncToAudio(true);
+    };
 
     audio.addEventListener('play', onPlay);
     audio.addEventListener('pause', onPause);
     audio.addEventListener('seeked', onSeeked);
     audio.addEventListener('timeupdate', onTimeUpdate);
+    document.addEventListener('visibilitychange', onVisibility);
 
     onCleanup(() => {
       audio.removeEventListener('play', onPlay);
       audio.removeEventListener('pause', onPause);
       audio.removeEventListener('seeked', onSeeked);
       audio.removeEventListener('timeupdate', onTimeUpdate);
+      document.removeEventListener('visibilitychange', onVisibility);
       if (videoEl) {
         videoEl.pause();
         videoEl.removeAttribute('src');

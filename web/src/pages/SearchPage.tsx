@@ -24,6 +24,7 @@ import { playTrack } from '@/components/music/play';
 import { SearchBar } from '@/components/search/SearchBar';
 import { api } from '@/lib/api';
 import { useArtworkColor } from '@/lib/artworkColor';
+import { pageArtStore } from '@/lib/pageArt';
 import { usePageTint } from '@/lib/usePageTint';
 import { playerStore } from '@/store/player';
 import { searchHistory, type HistoryEntry } from '@/store/searchHistory';
@@ -121,7 +122,7 @@ function SongRow(props: { track: Track; onPlay: () => void; active?: boolean }) 
       </button>
       <TrackMenu
         track={props.track}
-        class="grid size-9 flex-none place-items-center rounded-full text-secondary opacity-0 transition-all duration-150 hover:bg-white/[0.12] hover:text-primary group-hover:opacity-100 focus-visible:opacity-100 data-[open]:opacity-100 max-sm:opacity-100"
+        class="grid size-9 flex-none place-items-center rounded-full text-secondary opacity-0 transition-[transform,opacity,background-color,color] duration-150 hover:bg-white/[0.12] hover:text-primary active:scale-[0.94] group-hover:opacity-100 focus-visible:opacity-100 data-[open]:opacity-100 max-sm:opacity-100"
       />
     </div>
   );
@@ -587,7 +588,7 @@ export default function SearchPage() {
         return firstRow.kind === 'browse' ? firstRow.item.thumb ?? null : firstRow.track.thumb ?? null;
       }
     }
-    return playerStore.current?.thumb ?? null;
+    return playerStore.current?.thumb ?? pageArtStore.fallbackUrl ?? null;
   });
   usePageTint(useArtworkColor(pageTintArt), pageTintArt);
 

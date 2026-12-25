@@ -29,8 +29,8 @@ interface DetailHeaderProps {
 
 /** Shuffle (circle) · Play (pill), report §14. */
 export const detailButton = {
-  pill: 'vy-btn vy-btn--primary vy-btn--pill rounded-full transition-all duration-200 hover:scale-[1.03] active:scale-[0.96]',
-  circle: 'vy-btn vy-btn--glass vy-btn--icon rounded-full border border-white/14 transition-all duration-200 hover:scale-[1.05] hover:bg-white/[0.16] active:scale-[0.94]',
+  pill: 'vy-btn vy-btn--primary vy-btn--pill rounded-full transition-[transform,opacity,filter] duration-200 hover:scale-[1.03] active:scale-[0.94]',
+  circle: 'vy-btn vy-btn--glass vy-btn--icon rounded-full border border-white/14 transition-[transform,opacity,background-color] duration-200 hover:scale-[1.05] hover:bg-white/[0.16] active:scale-[0.94]',
 };
 
 /**

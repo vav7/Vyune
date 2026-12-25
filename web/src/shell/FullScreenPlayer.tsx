@@ -35,8 +35,10 @@ import { UpNext } from './UpNext';
 import { useScrubber } from './useScrubber';
 import { takePosterFlipRect } from '@/lib/posterMorph';
 
-/** Mirrors the already-playing background MV <video> into the 16:9 Lyrics-mode mini-player with zero extra network or decode cost. */
-function MvMirrorCanvas(props: { video: HTMLVideoElement | null; barScale?: number }) {
+/** VyuneHD-style 160×90 temporal-blended ambient glow canvas.
+ *  Draws the already-playing `<video>` at 160×90 with `globalAlpha = 0.28`
+ *  so scene cuts melt smoothly like silk with zero pixelation and tiny GPU cost. */
+function AmbientVideoBackdrop(props: { video: HTMLVideoElement | null; visible: boolean; barScale?: number }) {
   let canvas!: HTMLCanvasElement;
   createEffect(() => {
     const vid = props.video;
@@ -44,72 +46,114 @@ function MvMirrorCanvas(props: { video: HTMLVideoElement | null; barScale?: numb
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return;
 
+    const W = 160;
+    const H = 90;
+    canvas.width = W;
+    canvas.height = H;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+
     let stopped = false;
     let rafId = 0;
-    let vfcId = 0;
-    const hasVfc = typeof (vid as HTMLVideoElement & { requestVideoFrameCallback?: unknown }).requestVideoFrameCallback === 'function';
+    let lastNow = 0;
+    let lastVideoTime = -1;
+    let seeded = false;
 
-    const drawFrame = () => {
-      if (stopped) return;
+    const drawFrame = (now: number, force = false) => {
+      if (stopped || document.hidden) return;
       const vw = vid.videoWidth;
       const vh = vid.videoHeight;
-      if (vid.readyState >= 2 && vw > 0 && vh > 0) {
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const cw = Math.max(1, Math.round(canvas.clientWidth * dpr));
-        const ch = Math.max(1, Math.round(canvas.clientHeight * dpr));
-        if (canvas.width !== cw || canvas.height !== ch) {
-          canvas.width = cw;
-          canvas.height = ch;
-        }
-        const zoom = Math.max(1, props.barScale ?? 1);
-        const scale = Math.max(cw / vw, ch / vh) * zoom;
-        const sw = cw / scale;
-        const sh = ch / scale;
-        const sx = (vw - sw) * 0.5;
-        const sy = (vh - sh) * 0.5;
-        ctx.drawImage(vid, sx, sy, sw, sh, 0, 0, cw, ch);
-      }
+      if (vid.readyState < 2 || vw <= 0 || vh <= 0) return;
+      if (!force && !props.visible) return;
+
+      const dt = lastNow > 0 ? Math.min(0.1, Math.max(0.004, (now - lastNow) * 0.001)) : 1 / 60;
+      lastNow = now;
+      if (!force && lastVideoTime === vid.currentTime && seeded) return;
+      lastVideoTime = vid.currentTime;
+
+      const zoom = Math.max(1, props.barScale ?? 1);
+      const scale = Math.max(W / vw, H / vh) * zoom;
+      const sw = W / scale;
+      const sh = H / scale;
+      const sx = (vw - sw) * 0.5;
+      const sy = (vh - sh) * 0.5;
+
+      // Frame-rate independent liquid melt: buttery smooth at 60/120/144Hz.
+      ctx.globalAlpha = seeded && !force ? 1 - Math.exp(-dt * 4.2) : 1;
+      ctx.drawImage(vid, sx, sy, sw, sh, 0, 0, W, H);
+      seeded = true;
     };
 
-    const draw = () => {
-      drawFrame();
-      schedule();
+    const tick = (now: number) => {
+      rafId = 0;
+      if (stopped || document.hidden || !props.visible || vid.paused) return;
+      drawFrame(now, false);
+      rafId = requestAnimationFrame(tick);
     };
 
-    const schedule = () => {
-      if (stopped) return;
-      if (hasVfc && !vid.paused) {
-        vfcId = (vid as HTMLVideoElement & { requestVideoFrameCallback: (cb: () => void) => number }).requestVideoFrameCallback(draw);
-      } else if (!vid.paused) {
-        rafId = requestAnimationFrame(draw);
+    const startLoop = () => {
+      if (rafId || stopped || document.hidden || !props.visible || vid.paused) return;
+      lastNow = performance.now();
+      rafId = requestAnimationFrame(tick);
+    };
+
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+      } else {
+        drawFrame(performance.now(), !seeded);
+        startLoop();
       }
     };
 
     const onWake = () => {
-      if (!rafId && !vfcId) draw();
+      drawFrame(performance.now(), !seeded);
+      startLoop();
     };
 
-    const ro = new ResizeObserver(drawFrame);
-    ro.observe(canvas);
+    const onSeeked = () => drawFrame(performance.now(), true);
+
     vid.addEventListener('play', onWake);
-    vid.addEventListener('seeked', drawFrame);
-    vid.addEventListener('loadeddata', drawFrame);
-    draw();
+    vid.addEventListener('playing', onWake);
+    vid.addEventListener('seeked', onSeeked);
+    vid.addEventListener('loadeddata', onWake);
+    document.addEventListener('visibilitychange', onVisibility);
+    drawFrame(performance.now(), true);
+    startLoop();
 
     onCleanup(() => {
       stopped = true;
-      ro.disconnect();
       if (rafId) cancelAnimationFrame(rafId);
-      if (vfcId && typeof (vid as HTMLVideoElement & { cancelVideoFrameCallback?: (id: number) => void }).cancelVideoFrameCallback === 'function') {
-        (vid as HTMLVideoElement & { cancelVideoFrameCallback: (id: number) => void }).cancelVideoFrameCallback(vfcId);
-      }
       vid.removeEventListener('play', onWake);
-      vid.removeEventListener('seeked', drawFrame);
-      vid.removeEventListener('loadeddata', drawFrame);
+      vid.removeEventListener('playing', onWake);
+      vid.removeEventListener('seeked', onSeeked);
+      vid.removeEventListener('loadeddata', onWake);
+      document.removeEventListener('visibilitychange', onVisibility);
     });
   });
 
-  return <canvas ref={canvas} class="size-full block" aria-hidden="true" />;
+  return (
+    <div
+      class="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-black transition-opacity duration-[320ms] ease-[cubic-bezier(0.32,0.72,0,1)]"
+      classList={{ 'opacity-100': props.visible, 'opacity-0': !props.visible }}
+      aria-hidden="true"
+    >
+      <canvas
+        ref={canvas}
+        class="size-full block"
+        style={{
+          filter: 'blur(32px) saturate(165%) brightness(0.88)',
+          transform: 'translate3d(0, 0, 0) scale(1.18)',
+        }}
+      />
+      <div
+        class="absolute inset-0"
+        style={{
+          background: 'radial-gradient(ellipse at 50% 45%, rgba(8, 8, 8, 0.10) 0%, rgba(6, 6, 6, 0.52) 100%)',
+        }}
+      />
+    </div>
+  );
 }
 
 /** Whether the browser is in its own full-screen mode. */
@@ -123,24 +167,28 @@ function useBrowserFullScreen() {
 
 /** The seek line under the track's names: thicker on hover, with the times beneath its ends. */
 function Scrubber(props: { cinema?: boolean }) {
-  const { setBarRef, setElapsedRef, setRemainingRef, dragging, handlers } = useScrubber();
+  const { setBarRef, setFillRef, setThumbRef, setElapsedRef, setRemainingRef, dragging, handlers } = useScrubber();
   return (
     <div class="group/scrub" data-dragging={dragging() || undefined}>
-      {/* A taller hit area than the line it carries; --progress sits here so both track & thumb read it. */}
+      {/* A taller hit area than the line it carries; fill & thumb animate strictly via GPU transform. */}
       <div
         ref={setBarRef}
         class={`group/hit relative flex ${props.cinema ? 'h-6' : 'h-5'} cursor-pointer touch-none items-center [--progress:0]`}
         {...handlers}
       >
         <div
-          class={`vy-scrub-track relative ${props.cinema ? 'h-3 bg-white/22' : 'h-2.5 bg-white/15'} flex-1 overflow-hidden rounded-[999px] backdrop-blur-md shadow-[inset_0_1px_1px_rgba(0,0,0,0.4)]`}
+          class={`vy-scrub-track relative ${props.cinema ? 'h-3 bg-white/22' : 'h-2.5 bg-white/15'} flex-1 overflow-hidden rounded-[999px] shadow-[inset_0_1px_1px_rgba(0,0,0,0.4)]`}
           aria-hidden="true"
         >
-          <div class="size-full origin-left scale-x-(--progress) bg-gradient-to-r from-white/90 via-white to-white shadow-[0_0_16px_rgba(255,255,255,0.75)]" />
+          <div
+            ref={setFillRef}
+            class="size-full origin-left bg-gradient-to-r from-white/90 via-white to-white will-change-transform"
+            style={{ transform: 'scaleX(0)' }}
+          />
         </div>
-        <span class="vy-scrub-thumb" aria-hidden="true" />
+        <span ref={setThumbRef} class="vy-scrub-thumb !left-0" aria-hidden="true" />
       </div>
-      <div class={`mt-1 flex justify-between type-[600_12px/15px] tabular-nums ${props.cinema ? 'text-white/80' : 'text-tertiary'}`}>
+      <div class={`mt-1 flex justify-between type-[600_12px/15px] tabular-nums vyune-tabular ${props.cinema ? 'text-white/80' : 'text-tertiary'}`}>
         <span ref={setElapsedRef} />
         <span ref={setRemainingRef} />
       </div>
@@ -602,8 +650,6 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
   });
   onCleanup(() => {
     if (holoRaf) cancelAnimationFrame(holoRaf);
-    posterAnim?.cancel();
-    window.clearTimeout(posterAnimTimer);
   });
 
   const toggleBrowserFullScreen = () => {
@@ -619,57 +665,14 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
     }
   };
 
-  let posterAnim: Animation | null = null;
-  let posterAnimTimer = 0;
-
-  const animateLyricsPosterToCinema = (expanding: boolean) => {
-    const el = posterRef;
-    if (!el?.isConnected || reducedMotion()) return;
-    const r = el.getBoundingClientRect();
-    if (!r.width || !r.height) return;
-    window.clearTimeout(posterAnimTimer);
-    posterAnim?.cancel();
-    posterAnim = null;
-    const vw = Math.max(1, window.innerWidth);
-    const vh = Math.max(1, window.innerHeight);
-    const cx = r.left + r.width / 2;
-    const cy = r.top + r.height / 2;
-    const dx = vw / 2 - cx;
-    const dy = vh / 2 - cy;
-    const scale = Math.max(vw / r.width, vh / r.height);
-    const fullTransform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${scale.toFixed(4)})`;
-    const restTransform = 'translate3d(0px, 0px, 0px) scale(1)';
-    posterAnim = el.animate(
-      expanding
-        ? [
-            { transform: restTransform, borderRadius: '12px', opacity: 1 },
-            { transform: fullTransform, borderRadius: '0px', opacity: 0.96 },
-          ]
-        : [
-            { transform: fullTransform, borderRadius: '0px', opacity: 0.92 },
-            { transform: restTransform, borderRadius: '12px', opacity: 1 },
-          ],
-      { duration: 420, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'none' },
-    );
-    posterAnimTimer = window.setTimeout(() => {
-      posterAnim?.cancel();
-      posterAnim = null;
-    }, 450);
-  };
-
+  // Single compositor-only zoom path (no competing WAAPI animations, no layout reads on click).
   const enterCinema = () => {
     resetTilt();
-    if (showLyricsState() && artModeStore.mode === 'mv' && mvReady()) {
-      animateLyricsPosterToCinema(true);
-    }
     artModeStore.setCinema(true);
   };
 
   const exitCinema = () => {
     artModeStore.setCinema(false);
-    if (showLyricsState() && artModeStore.mode === 'mv' && mvReady()) {
-      requestAnimationFrame(() => animateLyricsPosterToCinema(false));
-    }
   };
 
   /* Pull the handle to put the sheet away. It follows the pointer one to one
@@ -761,16 +764,24 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
         });
 
         const measureStage = () => {
-          if (!posterRef?.isConnected) return;
+          // Never re-measure while entering/exiting cinema or while posterRef is scaled by idle/paused transform.
+          if (!posterRef?.isConnected || cinema()) return;
           const r = posterRef.getBoundingClientRect();
           if (r.width > 0 && r.height > 0) {
-            setStageRect({ top: r.top, left: r.left, width: r.width, height: r.height });
+            setStageRect((prev) =>
+              prev &&
+              Math.abs(prev.top - r.top) < 0.5 &&
+              Math.abs(prev.left - r.left) < 0.5 &&
+              Math.abs(prev.width - r.width) < 0.5 &&
+              Math.abs(prev.height - r.height) < 0.5
+                ? prev
+                : { top: r.top, left: r.left, width: r.width, height: r.height },
+            );
           }
         };
 
-        // Keep the persistent MV layer pinned cleanly to the poster stage rect whenever layout changes.
+        // Only re-measure when the layout geometry actually changes (NEVER when toggling cinema!).
         createEffect(() => {
-          cinema();
           isMvActive();
           column();
           showQueue();
@@ -778,12 +789,6 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
           stageWidth();
           stageHeight();
           requestAnimationFrame(measureStage);
-          const t1 = window.setTimeout(measureStage, 120);
-          const t2 = window.setTimeout(measureStage, 520);
-          onCleanup(() => {
-            window.clearTimeout(t1);
-            window.clearTimeout(t2);
-          });
         });
 
         onMount(() => {
@@ -819,7 +824,7 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
           <div
             // Over everything but menus and dialogs, which portal above it. The on-dark colours come from tokens.css.
             // --art, the artwork's side: Apple's 461px at 1440px wide, and never taller than the screen leaves room for.
-            class={`fullscreen group fixed inset-0 z-[calc(var(--z-contextual-menus)-2)] isolate overflow-hidden bg-[#0a0a10]/55 text-primary will-change-transform [--art:min(43vw,calc(100dvh-140px),880px)] max-md:[--art:min(54vw,calc(100dvh-420px),340px)]`}
+            class={`fullscreen group fixed inset-0 z-[calc(var(--z-contextual-menus)-2)] isolate overflow-hidden bg-[#0a0a0a]/55 text-primary will-change-transform [--art:min(43vw,calc(100dvh-140px),880px)] max-md:[--art:min(54vw,calc(100dvh-420px),340px)]`}
             role="dialog"
             aria-modal="true"
             aria-label="Now Playing"
@@ -828,11 +833,16 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
             data-idle={idle() || undefined}
             ref={rootRef}
           >
-            <ArtworkBackdrop
-              artworkUrl={poster()[0] ?? thumbCandidates(artworkTrack())[0] ?? current().thumb ?? null}
-              fallbackUrl={current().thumb}
-              variant="fullscreen"
-            />
+            <Show when={!(isMvActive() && (cinema() || showLyrics()))}>
+              <ArtworkBackdrop
+                artworkUrl={poster()[0] ?? thumbCandidates(artworkTrack())[0] ?? current().thumb ?? null}
+                fallbackUrl={current().thumb}
+                variant="fullscreen"
+              />
+            </Show>
+            <Show when={isMvActive() && lyricsEverOpened()}>
+              <AmbientVideoBackdrop video={motionVideo()} visible={showLyrics() && !cinema()} barScale={mvBarScale()} />
+            </Show>
 
             {/* The pull handle spans the top edge so it is easy to catch with a thumb. */}
             <button
@@ -867,36 +877,37 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
               </button>
             </Show>
 
-            {/* Official MV Player layer (GPU FLIP) */}
-            <Show when={artModeStore.mode === 'mv' && settled() && !playerStore.loading}>
+            {/* Official MV Player layer (pure GPU transform zoom — zero border-radius animation, zero fighting WAAPI, instant single-click snap!) */}
+            <Show when={playerStore.fullscreen && artModeStore.mode === 'mv' && settled() && !playerStore.loading}>
               <div
-                class={`fixed top-0 left-0 w-screen h-dvh origin-top-left overflow-hidden bg-transparent transition-[transform,opacity,border-radius] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[transform,opacity] [contain:layout_paint] ${
+                class={`fixed top-0 left-0 w-screen h-dvh origin-top-left overflow-hidden bg-transparent transition-[transform,opacity] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[transform,opacity] ${
                   cinema()
                     ? 'z-20 cursor-pointer shadow-none'
-                    : showLyrics() && isMvActive()
-                      ? 'z-0 opacity-100 pointer-events-none shadow-none'
-                      : isMvActive()
-                        ? 'z-20 shadow-[0_28px_70px_rgba(0,0,0,0.65)] cursor-pointer opacity-100 pointer-events-auto group/mv'
-                        : 'z-20 opacity-0 pointer-events-none'
+                    : isMvActive()
+                      ? 'z-20 shadow-[0_28px_70px_rgba(0,0,0,0.65)] cursor-pointer opacity-100 pointer-events-auto group/mv'
+                      : 'z-20 opacity-0 pointer-events-none'
                 }`}
                 style={
-                  cinema() || (showLyrics() && isMvActive())
+                  cinema()
                     ? { transform: 'translate3d(0px, 0px, 0px) scale(1, 1)', 'border-radius': '0px' }
                     : stageRect()
                       ? (() => {
                           const f = rectToFlipTransform(stageRect()!);
                           return { transform: f.transform, 'border-radius': f.radius };
                         })()
-                      : { transform: 'translate3d(50vw, 50dvh, 0px) scale(0.01, 0.01)', 'border-radius': '24px' }
+                      : { transform: 'translate3d(50vw, 50dvh, 0px) scale(0.01, 0.01)', 'border-radius': '16px' }
                 }
                 onClick={() => {
                   if (cinema()) {
                     exitCinema();
                     return;
                   }
-                  if (showLyrics()) return;
                   if (isDirectVideo()) {
                     if (mvReady()) enterCinema();
+                    return;
+                  }
+                  if (showLyrics()) {
+                    enterCinema();
                     return;
                   }
                   artModeStore.cycle();
@@ -910,17 +921,9 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
                   onBarScale={setMvBarScale}
                   class="relative z-[1] size-full"
                 />
-                {/* Clean, bright Apple liquid-glass frosted veil in Lyrics mode — smoothly fades for Cinema morph */}
-                <Show when={showLyrics() && isMvActive()}>
-                  <div
-                    class={`pointer-events-none absolute inset-0 z-[2] bg-black/26 backdrop-blur-[18px] backdrop-saturate-[1.5] transition-opacity duration-[460ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                      cinema() ? 'opacity-0' : 'opacity-100'
-                    }`}
-                  />
-                </Show>
               </div>
-              {/* Crisp 1:1 unscaled Expand button over the Art-mode mini MV card */}
-              <Show when={!cinema() && !showLyrics() && isMvActive() && stageRect()}>
+              {/* Crisp 1:1 unscaled Expand button over the mini MV card (Art & Lyrics modes) */}
+              <Show when={!cinema() && isMvActive() && stageRect()}>
                 {(r) => (
                   <button
                     type="button"
@@ -1044,10 +1047,10 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
               </div>
             </Show>
 
-            {/* Master stage layout: stays mounted during Cinema so the persistent MV layer squishes back cleanly without remounting */}
+            {/* Master stage layout: opacity-only fade during Cinema so stageRect never shifts by 1px */}
             <div
-              class={`fs-lyrics relative z-10 grid h-full w-full items-center py-12 max-md:px-6 max-md:pb-18 gap-x-[clamp(36px,4.5vw,84px)] px-[clamp(32px,5vw,92px)] transition-[opacity,transform] duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[opacity,transform] ${
-                cinema() ? 'opacity-0 scale-[0.97] pointer-events-none' : 'opacity-100 scale-100'
+              class={`fs-lyrics relative z-10 grid h-full w-full items-center py-12 max-md:px-6 max-md:pb-18 gap-x-[clamp(36px,4.5vw,84px)] px-[clamp(32px,5vw,92px)] transition-opacity duration-[260ms] ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                cinema() ? 'opacity-0 pointer-events-none' : 'opacity-100'
               } ${
                 showLyrics()
                   ? 'max-md:grid-cols-[minmax(0,1fr)] max-md:grid-rows-[minmax(0,1fr)_auto] max-md:items-stretch max-md:gap-y-4'
@@ -1110,25 +1113,7 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
                       </div>
                     </Show>
 
-                    {/* Layer 3: Crisp 16:9 Live MV Mirror in Lyrics Mode (reuses background MV frame-for-frame, crops black bars) */}
-                    <Show when={showLyrics() && isMvActive() && !cinema()}>
-                      <div class="absolute inset-0 z-10 size-full overflow-hidden rounded-[12px] bg-transparent opacity-100 transition-opacity duration-[260ms] ease-out">
-                        <MvMirrorCanvas video={motionVideo()} barScale={mvBarScale()} />
-                        <button
-                          type="button"
-                          class="fs-chip absolute right-3 bottom-3 z-20 opacity-0 scale-90 transition-all duration-200 group-hover/poster:opacity-100 group-hover/poster:scale-100 focus-visible:opacity-100 focus-visible:scale-100 active:scale-90"
-                          data-glint
-                          aria-label="Expand video"
-                          title="Expand video"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            enterCinema();
-                          }}
-                        >
-                          <Icon of={Maximize2} size={18} />
-                        </button>
-                      </div>
-                    </Show>
+                    {/* Layer 3: In Lyrics Mode, the single native <OfficialMvPlayer> sits directly at stageRect() above the card (zero MvMirrorCanvas copy lag!) */}
                   </div>
                 </div>
 
@@ -1215,12 +1200,13 @@ export function FullScreenPlayer(props: { onExited: () => void }) {
 
               <Show when={lyricsEverOpened() || showLyrics()}>
                 <section
-                  class="-my-12 flex min-h-0 min-w-0 self-stretch max-md:my-0 transition-opacity duration-300"
+                  class="-my-12 flex min-h-0 min-w-0 self-stretch max-md:my-0 transition-[opacity,transform] duration-[340ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
                   classList={{
-                    'animate-fade-in': showLyrics(),
-                    hidden: !showLyrics(),
+                    'opacity-100 translate-x-0 pointer-events-auto': showLyrics(),
+                    'opacity-0 translate-x-5 pointer-events-none absolute right-0 inset-y-0 invisible': !showLyrics(),
                   }}
                   aria-label="Lyrics"
+                  aria-hidden={!showLyrics()}
                 >
                   <LyricsPanel variant="full" />
                 </section>

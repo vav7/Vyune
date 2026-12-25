@@ -113,7 +113,7 @@ function LockupArtwork(props: { item: MusicItem; width: number; aspect: number; 
       <Show when={!props.onPlay && !props.hideMenu}>
         <CardMenu
           item={item()}
-          class="absolute end-2 top-2 z-3 grid size-7 place-items-center rounded-full bg-black/55 text-white/90 backdrop-blur-[16px] border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.4),0_6px_16px_rgba(0,0,0,0.5)] opacity-0 transition-all duration-200 ease-out hover:bg-black/75 hover:scale-105 hover:text-white group-hover/art:opacity-100 focus-visible:opacity-100 data-open:opacity-100"
+          class="absolute end-2 top-2 z-3 grid size-7 place-items-center rounded-full bg-black/70 text-white/90 border border-white/20 shadow-[0_4px_12px_rgba(0,0,0,0.5)] opacity-0 transition-[transform,opacity,background-color] duration-200 ease-out hover:bg-black/85 hover:scale-105 hover:text-white active:scale-[0.94] group-hover/art:opacity-100 focus-visible:opacity-100 data-open:opacity-100"
         />
       </Show>
     </div>
@@ -204,7 +204,7 @@ export function TrackLockup(props: { item: MusicItem; onPlay?: () => void }) {
     // the row plays it, as Apple's list rows do; buttons and links keep their
     // own clicks.
     <div
-      class={`track-row group/track grid h-[72px] cursor-pointer grid-cols-[56px_minmax(0,1fr)] items-center gap-x-3 rounded-[14px] border border-white/[0.08] hover:border-white/20 bg-white/[0.04] hover:bg-white/[0.08] py-1.5 pr-3.5 pl-2 shadow-[0_4px_12px_rgba(0,0,0,0.2)] hover:shadow-[0_8px_24px_rgba(0,0,0,0.35)] transition-colors duration-150 ease-out will-change-[background-color,border-color] ${
+      class={`track-row group/track grid h-[72px] cursor-pointer grid-cols-[56px_minmax(0,1fr)] items-center gap-x-3 rounded-[14px] border border-white/[0.08] hover:border-white/20 bg-white/[0.04] hover:bg-white/[0.08] py-1.5 pr-3.5 pl-2 shadow-[0_4px_12px_rgba(0,0,0,0.2)] hover:shadow-[0_8px_24px_rgba(0,0,0,0.35)] transition-[background-color,border-color] duration-150 ease-out ${
         isCurrent() ? 'bg-white/[0.12] border-white/25 shadow-[0_8px_24px_rgba(0,0,0,0.45)]' : ''
       }`}
       data-current={isCurrent() || undefined}

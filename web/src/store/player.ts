@@ -1,5 +1,5 @@
 import { engageIframeFallback, releaseIframeFallback } from '@/lib/iframeAudio';
-import { isAudioRouted } from '@/lib/audioPulse';
+import { bindPlaybackAudio, subscribePlaybackFrame } from '@/lib/playbackLoop';
 import { queryClient } from '@/lib/queryClient';
 import { currentTier, TIERS } from '@/lib/perf';
 import { api as apiClient } from '@/lib/api';
@@ -27,6 +27,7 @@ import type { StreamResult, Track } from '../lib/types';
 
 export const audio = new Audio();
 audio.preload = 'auto';
+bindPlaybackAudio(audio);
 
 /* ------------------------------ localStorage ------------------------------ */
 
@@ -42,27 +43,10 @@ const LS = {
 /* ------------------------------ progress bus ------------------------------ */
 
 type ProgressFn = (cur: number, dur: number) => void;
-const progressSubs = new Set<ProgressFn>();
-let rafId = 0;
 
-function progressLoop() {
-  const dur = audio.duration || 0;
-  const cur = audio.currentTime || 0;
-  progressSubs.forEach((fn) => fn(cur, dur));
-  rafId = requestAnimationFrame(progressLoop);
-}
-
-/** Subscribe to time updates without re-rendering the view. Returns unsub. */
+/** Subscribe to time updates via the single master playback rAF loop. Returns unsub. */
 export function subscribeProgress(fn: ProgressFn): () => void {
-  progressSubs.add(fn);
-  if (!rafId) rafId = requestAnimationFrame(progressLoop);
-  return () => {
-    progressSubs.delete(fn);
-    if (!progressSubs.size && rafId) {
-      cancelAnimationFrame(rafId);
-      rafId = 0;
-    }
-  };
+  return subscribePlaybackFrame((_now, cur, dur) => fn(cur, dur));
 }
 
 /* ------------------------------ store ------------------------------ */
@@ -127,6 +111,7 @@ export interface PlayerState {
 let shuffleOrder: number[] = [];
 let pendingAutoplay = false;
 let activeLoadSession = 0;
+let trackAbort: AbortController | null = null;
 let trackDirection: 1 | -1 | 0 = 0;
 
 /** Last skip direction (+1 next, -1 prev, 0 direct/jump) for directional track transitions. */
@@ -254,8 +239,11 @@ const [playerStore, setPlayerStore] = createStore<PlayerState>({
   },
   clearQueue() {
     pendingAutoplay = false;
+    trackAbort?.abort();
+    trackAbort = null;
     audio.pause();
     audio.removeAttribute('src');
+    audio.load();
     setPlayerStore({ queue: [], index: -1, current: null, playing: false, loading: false });
     document.title = 'VYUNE • Feel Every Frequency';
   },
@@ -449,7 +437,7 @@ function updateNowPlaying(track: Track) {
   setPlayerStore({ history: hist });
 }
 
-async function resolveStream(track: Track, refresh = false, wrapper = 'auto'): Promise<StreamResult> {
+async function resolveStream(track: Track, refresh = false, wrapper = 'auto', signal?: AbortSignal): Promise<StreamResult> {
   if (!refresh) {
     const ready = prefetched.get(track.id);
     if (ready) {
@@ -461,11 +449,11 @@ async function resolveStream(track: Track, refresh = false, wrapper = 'auto'): P
   }
   const key = `${track.id}${refresh ? ':refresh' : ''}:${wrapper}`;
   const pending = streamRequests.get(key);
-  if (pending) return pending;
-  // Share overlapping prefetch/play requests. A failed normal request is
-  // allowed to fall through immediately; a forced refresh is reserved for
-  // the audio element's actual playback-error recovery path.
-  const request = api.stream(track, refresh, undefined, wrapper).finally(() => streamRequests.delete(key));
+  if (pending && !signal) return pending;
+  // Share overlapping prefetch/play requests when no per-track AbortSignal is attached.
+  // Track switches pass their own AbortController signal so stale fetches cancel immediately.
+  if (pending && signal) return pending;
+  const request = api.stream(track, refresh, signal, wrapper).finally(() => streamRequests.delete(key));
   streamRequests.set(key, request);
   return request;
 }
@@ -482,7 +470,7 @@ function clearStallTimer() {
 function pickPlayableSrc(stream: StreamResult): string {
   // YouTube googlevideo URLs are UA/IP bound (VISIONOS / ANDROID_VR) and frequently 403
   // directly in desktop Chromium, adding a slow retry cycle. Use /api/media proxy first for YT!
-  if ((stream.source !== 'saavn' || isAudioRouted()) && stream.proxy) {
+  if (stream.source !== 'saavn' && stream.proxy) {
     return stream.proxy;
   }
   return stream.url || stream.proxy || '';
@@ -614,7 +602,12 @@ async function loadTrack(index: number, autoplay = true) {
   const track = queue[index];
   const session = ++activeLoadSession;
 
-  // 1. Immediately pause old playback and abort old media buffering
+  // 1. Immediately abort stale track-switch requests, pause old playback and release decoder/buffer
+  trackAbort?.abort();
+  const controller = new AbortController();
+  trackAbort = controller;
+  const { signal } = controller;
+
   pendingAutoplay = autoplay;
   audio.pause();
   audio.removeAttribute('src');
@@ -629,7 +622,7 @@ async function loadTrack(index: number, autoplay = true) {
 
   // If the track came from search/top-songs without an albumId, resolve it in the background
   if (!track.albumId && track.source === 'yt') {
-    void fetch(`/api/track?id=${encodeURIComponent(track.id)}`)
+    void fetch(`/api/track?id=${encodeURIComponent(track.id)}`, { signal })
       .then((r) => (r.ok ? (r.json() as Promise<{ albumId?: string; album?: string }>) : null))
       .then((data) => {
         if (!data?.albumId) return;
@@ -686,8 +679,8 @@ async function loadTrack(index: number, autoplay = true) {
 
   let streamResolved = false;
   try {
-    const stream = await resolveStream(track);
-    if (session !== activeLoadSession || snap().current?.id !== track.id) return; // skipped while resolving
+    const stream = await resolveStream(track, false, 'auto', signal);
+    if (signal.aborted || session !== activeLoadSession || snap().current?.id !== track.id) return; // skipped while resolving
 
     const chosenSrc = pickPlayableSrc(stream);
     if (!chosenSrc) throw new Error('no_stream_url');

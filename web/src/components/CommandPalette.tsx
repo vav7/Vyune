@@ -327,7 +327,7 @@ export function CommandPalette() {
               <For each={items()}>
                 {(action, index) => (
                   <div
-                    class={`flex items-center gap-3 px-3.5 py-2.5 rounded-[12px] text-[14px] transition-all cursor-pointer ${
+                    class={`flex items-center gap-3 px-3.5 py-2.5 rounded-[12px] text-[14px] transition-[transform,opacity,background-color,color] duration-150 cursor-pointer ${
                       index() === selected()
                         ? 'bg-white/[0.16] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_4px_16px_rgba(0,0,0,0.4)] scale-[1.01]'
                         : 'text-white/70 hover:bg-white/[0.09] hover:text-white'

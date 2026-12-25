@@ -139,7 +139,7 @@ export function Lcd() {
               </Show>
               {/* Hovering anywhere on the player pill dims the artwork and shows the expand glyph. */}
               <span
-                class="absolute inset-0 z-20 grid place-items-center bg-[rgb(0_0_0/0.45)] backdrop-blur-[2px] text-white opacity-0 transition-opacity duration-200 group-hover/pill:opacity-100 group-focus-visible/art:opacity-100"
+                class="absolute inset-0 z-20 grid place-items-center bg-[rgb(0_0_0/0.45)] text-white opacity-0 transition-opacity duration-200 group-hover/pill:opacity-100 group-focus-visible/art:opacity-100"
                 aria-hidden="true"
               >
                 <Icon of={Maximize2} size={14} />
@@ -179,24 +179,26 @@ const time =
  * shows the times; pressing or dragging on the line seeks.
  */
 function Progress() {
-  const { setBarRef, setElapsedRef, setRemainingRef, dragging, handlers } = useScrubber();
+  const { setBarRef, setFillRef, setElapsedRef, setRemainingRef, dragging, handlers } = useScrubber();
   return (
     // The hit area: taller than the 2px line it carries.
     <div
+      ref={setBarRef}
       class="group/scrub absolute inset-x-0 bottom-0 h-4 cursor-pointer touch-none"
       data-scrubber
       data-dragging={dragging() || undefined}
       {...handlers}
     >
-      <span ref={setElapsedRef} class={`${time} left-0`} />
-      <span ref={setRemainingRef} class={`${time} right-0`} />
+      <span ref={setElapsedRef} class={`${time} left-0 vyune-tabular`} />
+      <span ref={setRemainingRef} class={`${time} right-0 vyune-tabular`} />
       <div
-        class="absolute inset-x-0 bottom-1.5 h-1.5 origin-bottom scale-y-[0.667] overflow-hidden rounded-[2px] bg-white/15 backdrop-blur-sm transition-[transform,background-color] duration-200 ease-out group-hover/scrub:scale-y-100 group-data-dragging/scrub:scale-y-100"
+        class="absolute inset-x-0 bottom-1.5 h-1.5 origin-bottom scale-y-[0.667] overflow-hidden rounded-[2px] bg-white/15 transition-[transform,background-color] duration-200 ease-out group-hover/scrub:scale-y-100 group-data-dragging/scrub:scale-y-100"
         aria-hidden="true"
       >
         <div
-          ref={setBarRef}
-          class="size-full origin-left scale-x-(--progress) bg-gradient-to-r from-white/90 via-white to-white shadow-[0_0_10px_rgba(255,255,255,0.6)] group-hover/scrub:shadow-[0_0_14px_rgba(255,255,255,0.9)] [--progress:0]"
+          ref={setFillRef}
+          class="size-full origin-left bg-gradient-to-r from-white/90 via-white to-white will-change-transform"
+          style={{ transform: 'scaleX(0)' }}
         />
       </div>
     </div>

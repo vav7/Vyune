@@ -141,9 +141,6 @@ export const api = {
   /** Apple's own artist banner: hero, logo and the looping motion clip. */
   appleArtist: (name: string, signal?: AbortSignal) =>
     getJSON<AppleArtistArt>(`/api/apple-artist?name=${enc(name)}`, signal),
-  /** Extra HD pictures of an artist (Deezer, JioSaavn) for the slow slideshow. */
-  artistImages: (name: string, signal?: AbortSignal) =>
-    getJSON<{ images: string[] }>(`/api/artist-images?name=${enc(name)}`, signal),
   appleMotion: (track: Track, signal?: AbortSignal) => {
     const p = new URLSearchParams({
       title: track.title || '',
