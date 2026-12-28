@@ -3,7 +3,7 @@ import { Icon } from '@/components/icons/Icon';
 import { useLocation } from '@solidjs/router';
 import { SongTitle } from '@/components/music/SongTitle';
 import { albumHref } from '@/components/music/links';
-import { createSignal, Show } from 'solid-js';
+import { createSignal, onCleanup, Show } from 'solid-js';
 import {
   BackwardIcon,
   ForwardIcon,
@@ -24,7 +24,7 @@ import { sizedArtwork } from '@/lib/artwork';
 import type { Track } from '@/lib/types';
 import { uiStore } from '@/store/ui';
 import { startDockDrag } from './dock';
-import { useScrubber as useScrubberLocal } from './useScrubber';
+import { useScrubber } from './useScrubber';
 
 const glyph = 'amp-glyph';
 const fadingGlyph = 'amp-glyph amp-fade';
@@ -39,7 +39,7 @@ function VolumeControl(props: { open: boolean; onOpen: () => void }) {
   const percent = () => Math.round(level() * 100);
 
   return (
-    <div class="relative flex items-center">
+    <div class="amp-volume relative flex items-center">
       <input
         type="range"
         min={0}
@@ -48,15 +48,13 @@ function VolumeControl(props: { open: boolean; onOpen: () => void }) {
         value={level()}
         aria-label="Volume"
         tabIndex={props.open ? 0 : -1}
-        class={`absolute top-1/2 right-[40px] -mt-2 block h-4 w-28 cursor-pointer appearance-none bg-transparent transition-[transform,opacity] duration-200 z-20 ${
+        class={`absolute top-1/2 right-full -translate-y-1/2 block h-4 w-20 cursor-pointer appearance-none bg-transparent transition-[transform,opacity] duration-200 z-20 ${
           props.open
             ? 'pointer-events-auto translate-x-0 opacity-100'
             : 'pointer-events-none translate-x-2 opacity-0'
         } [&::-webkit-slider-runnable-track]:h-1.5 [&::-webkit-slider-runnable-track]:rounded-full [&::-webkit-slider-thumb]:-mt-1 [&::-webkit-slider-thumb]:size-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow-[0_1px_4px_rgba(0,0,0,0.6)] [&::-webkit-slider-thumb]:transition-transform hover:[&::-webkit-slider-thumb]:scale-110 [&::-moz-range-track]:h-1.5 [&::-moz-range-track]:rounded-full [&::-moz-range-thumb]:size-3.5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-white [&::-moz-range-thumb]:shadow-[0_1px_4px_rgba(0,0,0,0.6)]`}
         style={{
-          background: `linear-gradient(to right, #ffffff ${percent()}%, rgba(255, 255, 255, 0.22) ${percent()}%)`,
-          'border-radius': '9999px',
-          height: '4px',
+          '--level': `${percent()}%`,
         }}
         onInput={(e) => playerStore.setVolume(Number(e.currentTarget.value))}
       />
@@ -68,7 +66,7 @@ function VolumeControl(props: { open: boolean; onOpen: () => void }) {
         onPointerEnter={props.onOpen}
         onFocus={props.onOpen}
       >
-        <VolumeIcon level={level()} size={21} />
+        <VolumeIcon level={level()} size={19} />
       </button>
     </div>
   );
@@ -78,6 +76,13 @@ function VolumeControl(props: { open: boolean; onOpen: () => void }) {
 export function PlayerBar() {
   const [volumeOpen, setVolumeOpen] = createSignal(false);
   let body!: HTMLDivElement;
+  let artwork: HTMLSpanElement | undefined;
+  let volumeTimer = 0;
+  onCleanup(() => window.clearTimeout(volumeTimer));
+  const revealVolume = () => {
+    window.clearTimeout(volumeTimer);
+    setVolumeOpen(true);
+  };
   const location = useLocation();
   const isSearch = () => location.pathname.startsWith('/search');
   const shouldShow = () => !isSearch() || !!playerStore.current;
@@ -86,15 +91,12 @@ export function PlayerBar() {
   return (
     <Show when={shown()}>
       <footer
-        // The side panel overlays the page; the pill re-centres in what's left.
-        class="pointer-events-none absolute right-0 bottom-(--player-bottom-offset) left-(--web-navigation-width) z-[calc(var(--z-web-chrome)-1)] flex justify-center px-5 transition-[padding-inline-end] duration-(--duration-panel) ease-panel data-[panel-open=true]:pe-[calc(var(--side-panel-width)+20px)] max-sm:hidden"
-        data-panel-open={uiStore.sidePanel !== null}
+        class="amp-footer pointer-events-none absolute flex justify-center max-sm:hidden"
         data-player-pill
       >
         <div
           ref={body}
           data-dock-body
-          data-glint
           data-has-track={playerStore.current ? 'true' : undefined}
           class="glass-pill amp-player pointer-events-auto"
           role="region"
@@ -113,10 +115,10 @@ export function PlayerBar() {
 
           <div class="amp-cluster amp-cluster--lead">
             <button class={glyph} aria-label="Shuffle" aria-pressed={playerStore.shuffle} onClick={() => playerStore.toggleShuffle()}>
-              <ShuffleIcon size={22} />
+              <ShuffleIcon size={19} />
             </button>
             <button class={glyph} disabled={!playerStore.current} aria-label="Previous" onClick={() => playerStore.prev(false)}>
-              <BackwardIcon size={26} />
+              <BackwardIcon size={24} />
             </button>
             <button
               class="amp-glyph amp-play"
@@ -132,7 +134,7 @@ export function PlayerBar() {
               aria-label="Next"
               onClick={() => playerStore.next(false)}
             >
-              <ForwardIcon size={26} />
+              <ForwardIcon size={24} />
             </button>
             <button
               class={glyph}
@@ -140,8 +142,8 @@ export function PlayerBar() {
               aria-pressed={playerStore.repeat !== 0}
               onClick={() => playerStore.cycleRepeat()}
             >
-              <Show when={playerStore.repeat === 2} fallback={<RepeatIcon size={22} />}>
-                <RepeatOneIcon size={22} class="vy-repeat-one" />
+              <Show when={playerStore.repeat === 2} fallback={<RepeatIcon size={19} />}>
+                <RepeatOneIcon size={19} class="vy-repeat-one" />
               </Show>
             </button>
           </div>
@@ -168,27 +170,31 @@ export function PlayerBar() {
                 (current.artists || []).map(cleanArtistDisplay).filter(Boolean).join(', ') ||
                 cleanArtistDisplay(current.channel || '');
               return (
-                <button
-                  type="button"
-                  class="amp-mark amp-mark--active"
-                  aria-label={`Now playing ${current.title}. Open player`}
-                  onClick={(event) => openPlayerWithMorph(event.currentTarget)}
-                >
-                  <span class="amp-mark-art">
-                    <Show when={art()}>
-                      {(src) => <img src={src()} alt="" referrerPolicy="no-referrer" decoding="async" />}
-                    </Show>
-                    <span class="amp-mark-expand" aria-hidden="true">
-                      <Icon of={Maximize2} size={14} />
+                <div class="amp-track-slot">
+                  <button
+                    type="button"
+                    class="amp-mark amp-mark--active"
+                    aria-label={`Now playing ${current.title}. Open player`}
+                    onClick={() => openPlayerWithMorph(artwork ?? null)}
+                    title={artistLine() ? `${current.title} — ${artistLine()}` : current.title}
+                  >
+                    <span ref={artwork} class="amp-mark-art">
+                      <Show when={art()}>
+                        {(src) => <img src={src()} alt="" referrerPolicy="no-referrer" decoding="async" />}
+                      </Show>
+                      <span class="amp-mark-expand" aria-hidden="true">
+                        <Icon of={Maximize2} size={14} />
+                      </span>
                     </span>
-                  </span>
-                  <span class="amp-mark-copy">
-                    <span class="amp-mark-title">{current.title}</span>
-                    <Show when={artistLine()}>
-                      <span class="amp-mark-sub">{artistLine()}</span>
-                    </Show>
-                  </span>
-                </button>
+                    <span class="amp-mark-copy">
+                      <span class="amp-mark-title">{current.title}</span>
+                      <Show when={artistLine()}>
+                        <span class="amp-mark-sub">{artistLine()}</span>
+                      </Show>
+                    </span>
+                  </button>
+                  <PillScrub />
+                </div>
               );
             }}
           </Show>
@@ -196,7 +202,10 @@ export function PlayerBar() {
           <div
             class="amp-cluster amp-cluster--trail"
             data-volume-open={volumeOpen() || undefined}
-            onPointerLeave={() => setVolumeOpen(false)}
+            onPointerEnter={() => window.clearTimeout(volumeTimer)}
+            onPointerLeave={() => {
+              volumeTimer = window.setTimeout(() => setVolumeOpen(false), 120);
+            }}
             onBlur={(e) => {
               if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setVolumeOpen(false);
             }}
@@ -217,30 +226,28 @@ export function PlayerBar() {
               aria-pressed={uiStore.sidePanel === 'up-next'}
               onClick={() => uiStore.toggleSidePanel('up-next')}
             >
-              <UpNextIcon size={20} />
+              <UpNextIcon size={19} />
             </button>
-            <VolumeControl open={volumeOpen()} onOpen={() => setVolumeOpen(true)} />
+            <VolumeControl open={volumeOpen()} onOpen={revealVolume} />
           </div>
-
-          <Show when={playerStore.current}>
-            <PillScrub />
-          </Show>
         </div>
       </footer>
     </Show>
   );
 }
 
-/** Progress scrub bar cleanly below the track readout, with inline elapsed & remaining timers. */
+/** BitChord-proportioned thin progress bar inside the center track slot; expands with hover timestamps. */
 function PillScrub() {
-  const { setBarRef, setFillRef, setElapsedRef, setRemainingRef, dragging, handlers } = useScrubberLocal();
+  const { setBarRef, setFillRef, setElapsedRef, setRemainingRef, dragging, handlers } = useScrubber();
   return (
     <div ref={setBarRef} class="amp-scrub" data-dragging={dragging() || undefined} {...handlers}>
-      <span ref={setElapsedRef} class="amp-time amp-time--start">0:00</span>
+      <div class="amp-times" aria-hidden="true">
+        <span ref={setElapsedRef} class="amp-time amp-time--start">0:00</span>
+        <span ref={setRemainingRef} class="amp-time amp-time--end">-0:00</span>
+      </div>
       <div class="amp-scrub-line" aria-hidden="true">
         <div ref={setFillRef} class="amp-scrub-fill" style={{ transform: 'scaleX(0)' }} />
       </div>
-      <span ref={setRemainingRef} class="amp-time amp-time--end">-0:00</span>
     </div>
   );
 }
@@ -312,7 +319,7 @@ function LcdArtwork(props: { track: Track; ref?: (el: HTMLSpanElement) => void }
 }
 
 function MiniProgress() {
-  const { setBarRef, setFillRef, dragging, handlers } = useScrubberLocal();
+  const { setBarRef, setFillRef, dragging, handlers } = useScrubber();
   return (
     <div ref={setBarRef} class="absolute inset-x-0 bottom-0 h-3 cursor-pointer touch-none" data-dragging={dragging() || undefined} {...handlers}>
       <div class="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden bg-quaternary">
