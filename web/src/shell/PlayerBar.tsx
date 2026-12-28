@@ -2,8 +2,9 @@ import { GripVertical, Maximize2 } from 'lucide-solid';
 import { Icon } from '@/components/icons/Icon';
 import { useLocation } from '@solidjs/router';
 import { SongTitle } from '@/components/music/SongTitle';
-import { albumHref } from '@/components/music/links';
-import { createSignal, onCleanup, Show } from 'solid-js';
+import { albumHref, artistLink } from '@/components/music/links';
+import { PrefetchLink } from '@/components/PrefetchLink';
+import { createSignal, For, onCleanup, Show } from 'solid-js';
 import {
   BackwardIcon,
   ForwardIcon,
@@ -76,7 +77,7 @@ function VolumeControl(props: { open: boolean; onOpen: () => void }) {
 export function PlayerBar() {
   const [volumeOpen, setVolumeOpen] = createSignal(false);
   let body!: HTMLDivElement;
-  let artwork: HTMLSpanElement | undefined;
+  let artwork: HTMLButtonElement | undefined;
   let volumeTimer = 0;
   onCleanup(() => window.clearTimeout(volumeTimer));
   const revealVolume = () => {
@@ -166,33 +167,67 @@ export function PlayerBar() {
                 const raw = thumbCandidates(current)[0] ?? null;
                 return raw ? sizedArtwork(raw, 96) : null;
               };
+              const albumUrl = () =>
+                current.albumId
+                  ? albumHref(current.albumId)
+                  : current.album
+                    ? `/search?q=${encodeURIComponent(current.album)}&filter=albums`
+                    : undefined;
               const artistLine = () =>
                 (current.artists || []).map(cleanArtistDisplay).filter(Boolean).join(', ') ||
                 cleanArtistDisplay(current.channel || '');
               return (
                 <div class="amp-track-slot">
-                  <button
-                    type="button"
+                  <div
                     class="amp-mark amp-mark--active"
-                    aria-label={`Now playing ${current.title}. Open player`}
-                    onClick={() => openPlayerWithMorph(artwork ?? null)}
-                    title={artistLine() ? `${current.title} — ${artistLine()}` : current.title}
+                    onClick={(e) => {
+                      if ((e.target as HTMLElement).closest('a, button')) return;
+                      openPlayerWithMorph(artwork ?? null);
+                    }}
                   >
-                    <span ref={artwork} class="amp-mark-art">
+                    <button
+                      type="button"
+                      ref={artwork}
+                      class="amp-mark-art"
+                      aria-label={`Open full screen player for ${current.title}`}
+                      onClick={() => openPlayerWithMorph(artwork ?? null)}
+                    >
                       <Show when={art()}>
                         {(src) => <img src={src()} alt="" referrerPolicy="no-referrer" decoding="async" />}
                       </Show>
                       <span class="amp-mark-expand" aria-hidden="true">
                         <Icon of={Maximize2} size={14} />
                       </span>
-                    </span>
-                    <span class="amp-mark-copy">
-                      <span class="amp-mark-title">{current.title}</span>
+                    </button>
+                    <div class="amp-mark-copy">
+                      <span class="amp-mark-title">
+                        <SongTitle
+                          title={current.title}
+                          href={albumUrl()}
+                          onClick={(e) => e.stopPropagation()}
+                        />
+                      </span>
                       <Show when={artistLine()}>
-                        <span class="amp-mark-sub">{artistLine()}</span>
+                        <span class="amp-mark-sub" onClick={(e) => e.stopPropagation()}>
+                          <For each={(current.artists || []).map(cleanArtistDisplay).filter(Boolean)}>
+                            {(name, i) => {
+                              const href = () => artistLink(current.artistIds?.[i()], name);
+                              return (
+                                <>
+                                  <Show when={i() > 0}><span class="whitespace-pre">, </span></Show>
+                                  <Show when={href()} fallback={<span>{name}</span>}>
+                                    <PrefetchLink to={href()!} hint={{ title: name }}>
+                                      {name}
+                                    </PrefetchLink>
+                                  </Show>
+                                </>
+                              );
+                            }}
+                          </For>
+                        </span>
                       </Show>
-                    </span>
-                  </button>
+                    </div>
+                  </div>
                   <PillScrub />
                 </div>
               );

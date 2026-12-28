@@ -1308,6 +1308,7 @@ button:enabled:active > .vy-icon, button:enabled:active > svg { scale: 0.82; }
   gap: 9px;
   padding: 0 6px 0 0;
   border-radius: 8px;
+  cursor: pointer;
   transition: filter 170ms ease, opacity 170ms ease, background-color 160ms ease;
 }
 .amp-track-slot:has(.amp-scrub:hover) .amp-mark--active,
@@ -1316,20 +1317,24 @@ button:enabled:active > .vy-icon, button:enabled:active > svg { scale: 0.82; }
   filter: blur(5px);
 }
 .amp-mark--active:hover {
-  background: rgba(255, 255, 255, 0.07);
-}
-.amp-mark--active:active {
-  transform: scale(0.985);
+  background: rgba(255, 255, 255, 0.06);
 }
 .amp-mark-art {
   position: relative;
+  display: block;
   width: 38px;
   height: 38px;
+  padding: 0;
   flex: none;
   overflow: hidden;
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.08);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.34), inset 0 0 0 0.5px rgba(255, 255, 255, 0.22);
+  cursor: pointer;
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.amp-mark-art:active {
+  transform: scale(0.95);
 }
 .amp-mark-art img {
   width: 100%;
@@ -1346,17 +1351,21 @@ button:enabled:active > .vy-icon, button:enabled:active > svg { scale: 0.82; }
   opacity: 0;
   transition: opacity 160ms ease;
 }
-.amp-mark--active:hover .amp-mark-expand,
-.amp-player:hover .amp-mark--active:focus-visible .amp-mark-expand {
+.amp-mark-art:hover .amp-mark-expand,
+.amp-mark-art:focus-visible .amp-mark-expand {
   opacity: 1;
 }
 .amp-mark-copy {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   min-width: 0;
+  max-width: 100%;
   text-align: left;
 }
 .amp-mark-title {
+  display: block;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1367,6 +1376,8 @@ button:enabled:active > .vy-icon, button:enabled:active > svg { scale: 0.82; }
   color: #fff;
 }
 .amp-mark-sub {
+  display: block;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1374,6 +1385,12 @@ button:enabled:active > .vy-icon, button:enabled:active > svg { scale: 0.82; }
   font-weight: 400;
   line-height: 16px;
   color: rgba(255, 255, 255, 0.66);
+}
+.amp-mark-title a:hover,
+.amp-mark-sub a:hover {
+  color: #fff;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 /* BitChord bottom thin 2px progress line inside center track slot; expands on hover with timestamps above */
